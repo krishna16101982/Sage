@@ -10,27 +10,12 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using SageCommonLib.AppFunctions.Interfaces;
 
 namespace SageCommonLib.Email
 {
     /// <summary>One email to send: a plain-text body and an HTML body with the same content.</summary>
     public sealed record EmailMessage(string To, string Subject, string TextBody, string HtmlBody);
-
-    /// <summary>Delivers one email (SMTP in the app; tests swap in a fake).</summary>
-    public interface IEmailTransport
-    {
-        Task SendAsync(EmailMessage _message, CancellationToken _ct = default);
-    }
-
-    /// <summary>
-    /// Emails waiting to be sent. Requests only add to the queue, so they return at once and take the same time whether or
-    /// not an email is sent (a "forgot password" call does not reveal which addresses have an account).
-    /// </summary>
-    public interface IEmailQueue
-    {
-        bool TryQueue(EmailMessage _message);
-        ChannelReader<EmailMessage> Reader { get; }
-    }
 
     public sealed class EmailQueue : IEmailQueue
     {

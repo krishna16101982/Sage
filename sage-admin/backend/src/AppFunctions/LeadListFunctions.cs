@@ -57,7 +57,15 @@ namespace SageAdminApi.AppFunctions
                 if (!_first) _sqlQuery.Append(" UNION ALL ");
                 _first = false;
                 _sqlQuery.Append($" SELECT '{l.List}' AS List, v.Id, v.Name, v.SortOrder, v.IsActive, v.UpdatedAtUtc, ");
-                _sqlQuery.Append($"        (SELECT COUNT(*) FROM dbo.Leads ld WHERE ld.{l.LeadColumn} = v.Id AND ld.IsDeleted = 0) AS UsedBy ");
+                // Products have a product category (DDL 055); the other lists have none.
+                _sqlQuery.Append(l.List == "Product"
+                    ? " v.CategoryId, (SELECT c.Name FROM dbo.ProductCategories c WHERE c.Id = v.CategoryId) AS CategoryName, "
+                    : " CAST(NULL AS BIGINT) AS CategoryId, CAST(NULL AS NVARCHAR(100)) AS CategoryName, ");
+                // A lead can have several products (DDL 046, dbo.LeadProductLinks); the other lists are one column of the lead.
+                if (l.List == "Product")
+                    _sqlQuery.Append("        (SELECT COUNT(*) FROM dbo.LeadProductLinks k JOIN dbo.Leads ld ON ld.Id = k.LeadId WHERE k.LeadProductId = v.Id AND ld.IsDeleted = 0) AS UsedBy ");
+                else
+                    _sqlQuery.Append($"        (SELECT COUNT(*) FROM dbo.Leads ld WHERE ld.{l.LeadColumn} = v.Id AND ld.IsDeleted = 0) AS UsedBy ");
                 _sqlQuery.Append($" FROM {l.Table} v ");
                 if (_id.HasValue) _sqlQuery.Append(" WHERE v.Id = @id ");
             }
@@ -73,6 +81,8 @@ namespace SageAdminApi.AppFunctions
                 SortOrder = _row.GetInt("SortOrder"),
                 IsActive = _row.GetBool("IsActive"),
                 UsedBy = _row.GetInt("UsedBy"),
+                CategoryId = _row.IsNull("CategoryId") ? null : _row.GetLong("CategoryId"),
+                CategoryName = _row.GetText("CategoryName"),
                 UpdatedAtUtc = _row.GetNullableUtc("UpdatedAtUtc")
             }));
         }
@@ -80,7 +90,7 @@ namespace SageAdminApi.AppFunctions
         private static IFunctionReturn Invalid(List<string> _errors, string _methodName)
             => new FunctionReturn { Status = false, MessageType = Constants.ReturnMessageTypes.ValidationError, Message = _errors, HttpStatusCode = Constants.HttpStatusCodes.BadRequest, MethodName = _methodName };
 
-        private static object Snapshot(LeadListValueDto v) => v == null ? null : new { v.List, v.Name, v.SortOrder, v.IsActive };
+        private static object Snapshot(LeadListValueDto v) => v == null ? null : new { v.List, v.Name, v.SortOrder, v.IsActive, v.CategoryName };
 
         #endregion
 
@@ -91,7 +101,19 @@ namespace SageAdminApi.AppFunctions
             {
                 (IFunctionReturn _functionReturn, List<LeadListValueDto> _values) = await ReadAsync(null, null, _methodName, _ct);
                 if (!_functionReturn.Status) return (null, _functionReturn);
-                return (Lists.Select(l => new LeadList { List = l.List, Label = l.Label, Values = _values.Where(v => v.List == l.List).ToList() }).ToList(), _functionReturn);
+                // The product categories, for the Products list's category drop-down.
+                (IFunctionReturn _readCategories, DataTable _categories) = await _databaseFunctions.ExecuteSelectDataTableAsync(
+                    " SELECT Id, Name, IsActive FROM dbo.ProductCategories ORDER BY SortOrder, Name ", null, _methodName, _ct);
+                EnsureRead(_readCategories);
+                List<LeadListCategory> _categoryList = _categories.MapRows(_row => new LeadListCategory
+                {
+                    Id = _row.GetLong("Id"), Name = _row.GetText("Name"), IsActive = _row.GetBool("IsActive")
+                });
+                return (Lists.Select(l => new LeadList
+                {
+                    List = l.List, Label = l.Label, Values = _values.Where(v => v.List == l.List).ToList(),
+                    Categories = l.List == "Product" ? _categoryList : null
+                }).ToList(), _functionReturn);
             }
             catch (Exception ex)
             {
@@ -126,7 +148,8 @@ namespace SageAdminApi.AppFunctions
                 (IFunctionReturn _functionReturn, long _newId) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.LeadListValueSave, new[]
                 {
                     P("@List", _list), P("@Id", _id), P("@Name", _name), P("@SortOrder", _params.SortOrder),
-                    P("@IsActive", _params.IsActive), P("@ActorUserId", _actorUserId)
+                    P("@IsActive", _params.IsActive), P("@ActorUserId", _actorUserId),
+                    P("@CategoryId", _list == "Product" && _params.CategoryId > 0 ? _params.CategoryId : null)
                 }, _methodName, _id.HasValue ? "List value saved." : "List value added.", _ct);
                 if (!_functionReturn.Status) return (null, _functionReturn);
 

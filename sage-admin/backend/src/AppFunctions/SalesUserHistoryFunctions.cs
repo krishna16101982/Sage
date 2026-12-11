@@ -14,6 +14,7 @@ using SageCommonLib.Models;
 using SageCommonLib.Models.Interfaces;
 using SageCommonLib.Models.Paging;
 using SP = SageAdminApi.Globals.ApplicationDatabaseConstants.StoredProcedures;
+using SageAdminApi.AppFunctions.Interfaces;
 using static SageCommonLib.AppFunctions.Sql;
 
 namespace SageAdminApi.AppFunctions
@@ -32,12 +33,6 @@ namespace SageAdminApi.AppFunctions
         public string ByName { get; set; }
         /// <summary>"Admin Panel" or "User Panel".</summary>
         public string ByPanel { get; set; } = string.Empty;
-    }
-
-    public interface ISalesUserHistoryFunctions
-    {
-        /// <summary>Changes to sales users, newest first: one user (salesUserId) or everyone, one page at a time (dbo.usp_SalesUserHistory_GetPaged).</summary>
-        Task<(PagedResult<SalesUserHistoryEntry> result, IFunctionReturn functionReturn)> GetHistoryAsync(Guid? _salesUserId, HttpPaging _paging, CancellationToken _ct = default);
     }
 
     /// <summary>
@@ -87,7 +82,8 @@ namespace SageAdminApi.AppFunctions
                         SalesUserName = _row.GetText("SalesUserName"),
                         Username = _row.GetText("Username"),
                         ByName = _fromUserPanel ? Text(_new, "SalesUserName") : _row.GetText("AdminName"),
-                        ByPanel = _fromUserPanel ? "User Panel" : "Admin Panel"
+                        // I2k2Sync: the record brought in line with i2k2's login answer when the person signed in.
+                        ByPanel = _action == "I2k2Sync" ? "i2k2 sign-in" : _fromUserPanel ? "User Panel" : "Admin Panel"
                     };
 
                     foreach ((string _change, string _details) in Describe(_action, _old, _new, _values))
@@ -137,8 +133,11 @@ namespace SageAdminApi.AppFunctions
                     yield return ("Cancel requests", Text(_values, "CanRequestCancellation") == "true" ? "Allowed to request cancellations" : "No longer allowed to request cancellations");
                     break;
                 case "Update":
+                case "I2k2Sync":
                 {
                     bool _any = false;
+                    string _oldI2k2 = Text(_old, "I2k2UserId"), _newI2k2 = Text(_new, "I2k2UserId");
+                    if (_action == "I2k2Sync" && _oldI2k2 != _newI2k2) { _any = true; yield return ("i2k2 user id", $"{_oldI2k2 ?? "none"} → {_newI2k2 ?? "none"}"); }
                     string _oldManager = Text(_old, "ManagerName"), _newManager = Text(_new, "ManagerName");
                     if (_oldManager != _newManager) { _any = true; yield return ("Manager", $"{_oldManager ?? "none"} → {_newManager ?? "none"}"); }
                     string _oldRole = Text(_old, "Role"), _newRole = Text(_new, "Role");

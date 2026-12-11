@@ -5,7 +5,7 @@
       <h1 class="page-title">Settings</h1>
     </div>
     <div class="spacer"></div>
-    <a class="btn btn-secondary" routerLink="/settings/masters">Order form lists</a>
+    <a class="btn btn-secondary" routerLink="/settings/masters">Lists</a>
     <a class="btn btn-secondary" routerLink="/settings/lead-lists">Lead lists</a>
     @if (canSeeAudit) { <a class="btn btn-secondary" routerLink="/audit-logs/list" [queryParams]="{}">Audit log</a> }
   </div>
@@ -17,6 +17,22 @@
   @if (error()) { <app-alert kind="error">{{ error() }}</app-alert> }
   @if (notice()) { <app-alert kind="success">{{ notice() }}</app-alert> }
   @if (!settings() && !error()) { <p class="text-sm text-muted">Loading...</p> }
+
+  <section class="card">
+    <header class="card-header"><h2 class="section-title">Company API (i2k2)</h2></header>
+    <div class="card-body stack-sm">
+      <p class="hint">Sage searches companies in, and adds companies to, the i2k2 company API. Its address, login and the token of
+        each API are in the server's settings (companyapi-endpoints.json), never in the browser.</p>
+      <div><button type="button" class="btn btn-secondary" [disabled]="companyApiBusy()" (click)="checkCompanyApi()">{{ companyApiBusy() ? 'Checking...' : 'Check login' }}</button></div>
+      @if (companyApi(); as c) {
+        @if (c.connected) {
+          <app-alert kind="success">Logged in as {{ c.name }} ({{ c.email }}), user id {{ c.userId }}{{ c.isManager ? ', manager' : '' }}.</app-alert>
+        } @else {
+          <app-alert kind="error">{{ c.message }}</app-alert>
+        }
+      }
+    </div>
+  </section>
 
   @for (g of groups(); track g.category) {
     <section class="card">

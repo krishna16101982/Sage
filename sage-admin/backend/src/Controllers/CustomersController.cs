@@ -10,6 +10,7 @@ using SageAdminApi.Models;
 using SageAdminApi.Models.Filter;
 using SageAdminApi.Models.HttpPost;
 using SageCommonLib.AppFunctions.Interfaces;
+using SageCommonLib.Models;
 using SageCommonLib.Models.Interfaces;
 using SageCommonLib.Models.Paging;
 
@@ -33,6 +34,12 @@ namespace SageAdminApi.Controllers
         [RequirePermission(PermissionConstants.CustomerView)]
         public Task<IActionResult> GetCustomers([FromQuery] CustomerFilter _filter, CancellationToken _ct)
             => RunAsync<PagedResult<CustomerDto>>("C:Customers:GetCustomers", () => _customerFunctions.GetCustomersAsync(_filter, _ct));
+
+        /// <summary>The company page's drop-downs: company for, client type, distributor, industry, business type, type of customer, sales users.</summary>
+        [HttpGet("options")]
+        [RequirePermission(PermissionConstants.CustomerView)]
+        public Task<IActionResult> GetOptions(CancellationToken _ct)
+            => RunAsync<CompanyOptions>("C:Customers:GetOptions", () => _customerFunctions.GetOptionsAsync(_ct));
 
         [HttpGet("{id:guid}")]
         [RequirePermission(PermissionConstants.CustomerView)]

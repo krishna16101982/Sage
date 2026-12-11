@@ -1,17 +1,28 @@
 <div class="stack">
   <div class="row">
     <div class="stack-xs">
-      <h1 class="page-title">{{ isTeam() ? 'Team order forms' : 'Order forms' }}</h1>
-      <p class="hint">
-        {{ isTeam() ? 'Order forms of the people who reported to you when the order was saved.' : 'Your order forms, ready to download and send through DocuSign.' }}
-      </p>
+      @if (quotes()) {
+        <h1 class="page-title">{{ isTeam() ? 'Team quotations' : 'Quotations' }}</h1>
+        <p class="hint">
+          {{ isTeam() ? 'Quotations of the people who report to you.' : 'Your quotations. Every new order form is saved as a quotation.' }}
+          Track its document (Draft, Sent to DocuSign, Signed); once Signed, set the Quotation Status to Approved to make it an order (it then shows in Order forms and the lead is Won), or to Rejected.
+        </p>
+      } @else {
+        <h1 class="page-title">{{ isTeam() ? 'Team order forms' : 'Order forms' }}</h1>
+        <p class="hint">
+          {{ isTeam() ? 'Order forms of the people who reported to you when the order was saved.' : 'Your orders: quotations that were approved. New order forms start as quotations.' }}
+        </p>
+      }
     </div>
     <div class="spacer"></div>
-    <a class="btn btn-primary" routerLink="/sales/order-form">+ New order form</a>
+    @if (quotes()) {
+      <a class="btn btn-secondary" routerLink="/leads">Lead Records</a>
+      <a class="btn btn-primary" routerLink="/sales/order-form">+ New quotation</a>
+    }
   </div>
 
   <div class="toolbar">
-    <app-sales-filter [members]="members()" (filterChange)="onFilter($event)" />
+    <app-sales-filter [members]="members()" [quotes]="quotes()" (filterChange)="onFilter($event)" />
   </div>
 
   @if (error()) { <app-alert kind="error">{{ error() }}</app-alert> }
@@ -28,7 +39,8 @@
           <th class="amount">Seats</th>
           <th>Term</th>
           <th class="amount" appSort [active]="sortBy() === 'saleAmount'" [direction]="sortDirection()" (sort)="sort('saleAmount', $event)">Total</th>
-          <th>Status</th>
+          @if (quotes()) { <th>Tracking</th> }
+          @if (quotes()) { <th>Quotation Status</th> }
           <th>Actions</th>
         </tr>
       </thead>
@@ -37,30 +49,48 @@
           <tr [class.dim]="s.status === 'Cancelled'">
             <td>
               <span class="font-medium">{{ s.customerName }}</span>
-              <div class="hint"><a class="link-button code" [routerLink]="['/sales', s.id]" title="Open the order">{{ s.saleNumber }}</a> · {{ dateTime(s.createdAtUtc) }}</div>
+              @if (!quotes()) {
+                @if (s.status === 'Cancelled') { <span class="badge badge-danger">Cancelled</span> }
+                @if (s.hasPendingCancelRequest) { <span class="badge badge-warning" title="Waiting for the manager">Cancel requested</span> }
+              }
+              <div class="hint">
+                <a class="link-button code" [routerLink]="['/sales', s.id]" [title]="s.quoteStatus ? 'Open the quotation' : 'Open the order'">{{ s.quoteNumber ?? s.saleNumber }}</a> · {{ dateTime(s.createdAtUtc) }}
+                @if (s.quoteNumber && s.quoteStatus === 'Approved') { <div>Order <span class="code">{{ s.saleNumber }}</span></div> }
+              </div>
             </td>
             <td><span class="code">{{ s.leadNumber ?? '-' }}</span></td>
-            <td>{{ s.planName }} <div class="hint">{{ s.productName }}</div></td>
+            <td>{{ s.planName }} <div class="hint">{{ s.productName }}@if (s.moduleName) { · {{ s.moduleName }} }</div></td>
             @if (isTeam()) { <td>{{ s.sellerName }}</td> }
             <td class="amount">{{ s.quantity }}</td>
             <td style="white-space: nowrap">{{ termText(s) }}</td>
             <td class="amount">{{ inr(s.totalAmount) }}</td>
+            @if (quotes()) {
+              <td style="white-space: nowrap">
+                @if (isOpenQuote(s) && s.trackingStatusId && trackingStatuses().length > 0) {
+                  <select [class]="'field track track-' + s.trackingCode" [attr.aria-label]="'Tracking status of ' + s.quoteNumber"
+                          [disabled]="savingTracking() === s.id" (change)="trackingChanged(s, $any($event.target))">
+                    @for (t of trackingChoices(s); track t.id) { <option [value]="t.id" [selected]="t.id === s.trackingStatusId">{{ t.name }}</option> }
+                  </select>
+                } @else if (s.trackingName) {
+                  <span [class]="'badge track track-' + s.trackingCode">{{ s.trackingName }}</span>
+                }
+              </td>
+            }
+            <!-- Quotation Status (Quotations only; Order forms are approved, signed quotations). -->
+            @if (quotes()) {
             <td style="white-space: nowrap">
-              @if (s.hasOrderForm && s.status === 'Active' && s.trackingStatusId && trackingStatuses().length > 0) {
-                <select [class]="'field track track-' + s.trackingCode" [attr.aria-label]="'Tracking status of ' + s.saleNumber"
-                        [disabled]="savingTracking() === s.id || s.hasPendingCancelRequest"
-                        (change)="trackingChanged(s, $any($event.target))">
-                  @for (t of trackingChoices(s); track t.id) { <option [value]="t.id" [selected]="t.id === s.trackingStatusId">{{ t.name }}</option> }
-                </select>
-              } @else if (s.trackingName) {
-                <span [class]="'badge track track-' + s.trackingCode">{{ s.trackingName }}</span>
-              } @else if (s.status === 'Cancelled') {
-                <span class="badge badge-danger">Cancelled</span>
-              } @else {
-                <span class="badge badge-success">Active</span>
-              }
-              @if (s.hasPendingCancelRequest) { <div><span class="badge badge-warning" title="Waiting for the manager">Cancel requested</span></div> }
+                @if (s.quoteStatus === 'Pending' && s.status === 'Active') {
+                  <select class="field track quote-Pending" [attr.aria-label]="'Quotation status of ' + s.quoteNumber" (change)="quoteChanged(s, $any($event.target))">
+                    <option value="Pending" selected>Pending</option>
+                    <option value="Approved" [disabled]="s.trackingStatusId !== trackingSigned">Approved{{ s.trackingStatusId !== trackingSigned ? ' (once Signed)' : '' }}</option>
+                    <option value="Rejected" [disabled]="s.trackingStatusId !== trackingSigned">Rejected{{ s.trackingStatusId !== trackingSigned ? ' (once Signed)' : '' }}</option>
+                  </select>
+                } @else {
+                  <span [class]="'badge track quote-' + s.quoteStatus">{{ s.quoteStatus }}</span>
+                  @if (s.quoteDecidedAtUtc) { <div class="hint">{{ s.quoteDecidedByName }} · {{ dateTime(s.quoteDecidedAtUtc) }}</div> }
+                }
             </td>
+            }
             <td>
               <div class="order-actions">
                 @if (canEdit(s)) { <a class="link-button text-sm" [routerLink]="['/sales', s.id, 'edit']">Edit</a> }
@@ -68,7 +98,9 @@
                 @if (s.hasOrderForm) {
                   <button type="button" class="link-button text-sm" (click)="pdf(s)" title="Open the order form PDF">PDF</button>
                   <button type="button" class="link-button text-sm" (click)="word(s)" title="Download the order form as a Word file">Word</button>
-                  <button type="button" class="link-button text-sm" (click)="duplicate(s)" title="New order form filled from this one">Duplicate</button>
+                  @if (s.quoteStatus || s.hasOrderForm) {
+                    <button type="button" class="link-button text-sm" (click)="viewing.set(s)" title="Every update and comment">View all updates</button>
+                  }
                 }
                 @if (cancelMode(s); as mode) {
                   <button type="button" class="link-button danger text-sm" (click)="cancelling.set({ sale: s, mode })"
@@ -78,8 +110,8 @@
             </td>
           </tr>
         } @empty {
-          <tr><td [attr.colspan]="isTeam() ? 9 : 8" class="table-empty">
-            {{ loading() ? 'Loading...' : isTeam() ? 'No team order forms match.' : 'No order forms match. Make one with New order form.' }}
+          <tr><td [attr.colspan]="(quotes() ? 9 : 7) + (isTeam() ? 1 : 0)" class="table-empty">
+            {{ loading() ? 'Loading...' : quotes() ? 'No quotations match. Make one with New quotation, or Generate Quote on a lead.' : isTeam() ? 'No team order forms match.' : 'No order forms match. An approved quotation shows here (Quotations > New quotation).' }}
           </td></tr>
         }
       </tbody>
@@ -88,6 +120,13 @@
 
   @if (data(); as d) {
     <app-pagination [page]="d.page" [totalPages]="d.totalPages" [totalCount]="d.totalCount" (pageChange)="goTo($event)" />
+  }
+
+  @if (viewing(); as v) {
+    <app-sale-updates-modal [saleId]="v.id" [name]="(v.quoteStatus === 'Pending' || v.quoteStatus === 'Rejected' ? 'quotation ' : 'order ') + v.saleNumber" (closed)="viewing.set(null)" />
+  }
+  @if (deciding(); as q) {
+    <app-quotation-status-modal [sale]="q.sale" [status]="q.status" (closed)="deciding.set(null)" (done)="decided($event)" />
   }
 
   @if (cancelling(); as c) {

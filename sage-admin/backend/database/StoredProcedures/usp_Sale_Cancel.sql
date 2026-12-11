@@ -22,6 +22,8 @@ BEGIN
         THROW 50404, 'Sale not found', 1;
     IF @status = 'Cancelled'
         THROW 50400, 'This sale is already cancelled', 1;
+    IF EXISTS (SELECT 1 FROM dbo.Sales WHERE Id = @id AND QuoteStatus IN ('Pending', 'Rejected'))
+        THROW 50400, 'A quotation that is not approved is not an order and cannot be cancelled', 1;
 
     -- Not the sale's manager: only a sales manager may cancel their own sale.
     IF (@managerId IS NULL OR @managerId <> @SalesUserId)

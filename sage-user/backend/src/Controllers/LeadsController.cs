@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SageCommonLib.AppFunctions.Interfaces;
 using SageCommonLib.Models.Interfaces;
+using SageCommonLib.Models.Paging;
 using SageUserApi.AppFunctions.Interfaces;
 using SageUserApi.Globals;
 using SageUserApi.Models.Filter;
@@ -13,7 +14,7 @@ using SageUserApi.Models.HttpPost;
 namespace SageUserApi.Controllers
 {
     /// <summary>
-    /// Lead Records. Every sales user sees every lead (paged in dbo.usp_Lead_GetPaged). The creator and the creator's manager
+    /// Lead Records. A sales user sees their own leads (created, generated or assigned), a manager also their team's (paged in dbo.usp_Lead_GetPaged). The creator and the creator's manager
     /// change a lead (its company stays); sales managers delete their own and their team's leads (hidden, never removed).
     /// </summary>
     [Route(ApplicationConstants.Api.RoutePrefix + "/leads")]
@@ -74,6 +75,30 @@ namespace SageUserApi.Controllers
         {
             var (_lead, _fr) = await _leadFunctions.SaveLeadAsync(id, _params, _user, ClientIp, _ct);
             return Result(_lead, _fr);
+        }, _ct);
+
+        /// <summary>The lead's comments, newest first (page, pageSize).</summary>
+        [HttpGet("{id:guid}/comments")]
+        public Task<IActionResult> GetComments(Guid id, [FromQuery] HttpPaging _paging, CancellationToken _ct) => WithUserAsync("C:Leads:GetComments", async _user =>
+        {
+            var (_result, _fr) = await _leadFunctions.GetCommentsAsync(id, _paging, _user, _ct);
+            return Result(_result, _fr);
+        }, _ct);
+
+        /// <summary>Anyone who sees the lead can comment on it.</summary>
+        [HttpPost("{id:guid}/comments")]
+        public Task<IActionResult> AddComment(Guid id, [FromBody] HttpLeadCommentPostParams _params, CancellationToken _ct) => WithUserAsync("C:Leads:AddComment", async _user =>
+        {
+            var (_comment, _fr) = await _leadFunctions.AddCommentAsync(id, _params, _user, ClientIp, _ct);
+            return Result(_comment, _fr);
+        }, _ct);
+
+        /// <summary>"View All Updates": every change, comment and order of the lead, newest first (page, pageSize).</summary>
+        [HttpGet("{id:guid}/updates")]
+        public Task<IActionResult> GetUpdates(Guid id, [FromQuery] HttpPaging _paging, CancellationToken _ct) => WithUserAsync("C:Leads:GetUpdates", async _user =>
+        {
+            var (_result, _fr) = await _leadFunctions.GetUpdatesAsync(id, _paging, _user, _ct);
+            return Result(_result, _fr);
         }, _ct);
 
         [HttpDelete("{id:guid}")]

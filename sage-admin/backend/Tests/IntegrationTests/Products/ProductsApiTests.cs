@@ -103,7 +103,52 @@ public class ProductsApiTests
         categories.ShouldContainKey("CyberSecurity");
         categories["CyberSecurity"].GetProperty("name").GetString().ShouldBe("Cyber Security");
         var saas = categories["SaaS"].GetProperty("products").EnumerateArray().Select(p => p.GetProperty("code").GetString()).ToList();
-        foreach (var code in new[] { "SHTMS", "GreytHR", "LinkedIn", "Freshdesk" }) saas.ShouldContain(code);
+        foreach (var code in new[] { "SHTMS", "GreytHR", "LinkedIn", "Freshworks", "Zoho" }) saas.ShouldContain(code);   // seed 002, renamed / added by 015
+    }
+
+    [Fact]
+    public async Task Seed_CyberSecurity_HasItsOems_WithSolutionAreaDistiAndPositioning_AndTheyAreLeadProducts()
+    {
+        var res = await Call(HttpMethod.Get, $"{Base}/catalog", await AdminTokenAsync());
+        var cyber = res.Data.EnumerateArray().First(c => c.GetProperty("code").GetString() == "CyberSecurity")
+            .GetProperty("products").EnumerateArray().ToDictionary(p => p.GetProperty("code").GetString()!);
+        foreach (var code in new[] { "CrowdStrike", "Checkpoint", "Proofpoint", "Netskope", "HALTDOS", "TTBS", "Threatcop" }) cyber.ShouldContainKey(code);
+        cyber["Checkpoint"].GetProperty("solutionAreaName").GetString().ShouldBe("SIEM & SOAR");
+        cyber["Checkpoint"].GetProperty("distributorName").GetString().ShouldBe("iValue");
+        cyber["Checkpoint"].GetProperty("description").GetString()!.ShouldStartWith("Centralize security telemetry");
+        cyber["CrowdStrike"].GetProperty("distributorId").ValueKind.ShouldBe(JsonValueKind.Null);
+        cyber["HALTDOS"].GetProperty("solutionAreaName").GetString().ShouldBe("WAF, DDoS Protection");
+        (await _fx.Db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.LeadProducts WHERE Name IN (N'CrowdStrike', N'Threatcop')")).ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Product_SolutionAreaAndDistributor_FromTheirOwnLists_OptionalAndChecked()
+    {
+        var token = await AdminTokenAsync();
+        var options = await Call(HttpMethod.Get, $"{Base}/options", token);
+        options.Status.ShouldBe(200);
+        int area = options.Data.GetProperty("solutionAreas").EnumerateArray().First(o => o.GetProperty("name").GetString() == "Endpoint Security").GetProperty("id").GetInt32();
+        int disti = options.Data.GetProperty("distributors").EnumerateArray().First(o => o.GetProperty("name").GetString() == "iValue").GetProperty("id").GetInt32();
+        var cat = await CategoryAsync(token);
+
+        var created = await Call(HttpMethod.Post, Base, token, new { categoryId = cat, code = Uniq("P"), name = Uniq("EDR "), solutionAreaId = area, distributorId = disti });
+        created.Status.ShouldBe(201, created.Root.ToString());
+        created.Data.GetProperty("solutionAreaName").GetString().ShouldBe("Endpoint Security");
+        created.Data.GetProperty("distributorName").GetString().ShouldBe("iValue");
+        var id = created.Data.GetProperty("id").GetInt64();
+
+        // A value of another list is refused; both may be left empty.
+        (await Call(HttpMethod.Post, Base, token, new { categoryId = cat, code = Uniq("P"), name = Uniq("X "), solutionAreaId = disti })).Status.ShouldBe(400);
+        (await Call(HttpMethod.Put, $"{Base}/{id}", token, new { categoryId = cat, name = Uniq("X "), distributorId = area, isActive = true })).Status.ShouldBe(400);
+        var cleared = await Call(HttpMethod.Put, $"{Base}/{id}", token, new { categoryId = cat, name = Uniq("EDR "), isActive = true });
+        cleared.Status.ShouldBe(200);
+        cleared.Data.GetProperty("solutionAreaId").ValueKind.ShouldBe(JsonValueKind.Null);
+        cleared.Data.GetProperty("distributorId").ValueKind.ShouldBe(JsonValueKind.Null);
+
+        // Solution area is a list in Settings > Lists.
+        var lists = await Call(HttpMethod.Get, "/api/admin/masters", token);
+        lists.Status.ShouldBe(200);
+            lists.Data.EnumerateArray().Select(l => l.GetProperty("masterType").GetString()).ShouldContain("SolutionArea");
     }
 
     [Fact]

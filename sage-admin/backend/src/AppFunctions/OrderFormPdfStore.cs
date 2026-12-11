@@ -12,6 +12,7 @@ using SageCommonLib.AppFunctions.Interfaces;
 using SageCommonLib.Globals;
 using SageCommonLib.Models;
 using SageCommonLib.Models.Interfaces;
+using SageAdminApi.AppFunctions.Interfaces;
 using static SageCommonLib.AppFunctions.Sql;
 
 namespace SageAdminApi.AppFunctions
@@ -21,12 +22,6 @@ namespace SageAdminApi.AppFunctions
     {
         public byte[] Content { get; set; } = Array.Empty<byte>();
         public string FileName { get; set; } = string.Empty;
-    }
-
-    public interface IOrderFormPdfStore
-    {
-        /// <summary>The order form PDF the User Panel saved for this sale ({StoragePath}/{SaleNumber}/{SaleNumber}.pdf).</summary>
-        Task<(OrderFormPdfFile file, IFunctionReturn functionReturn)> GetAsync(Guid _saleId, CancellationToken _ct = default);
     }
 
     /// <summary>

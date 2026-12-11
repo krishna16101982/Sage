@@ -1,0 +1,66 @@
+@if (error()) { <app-alert kind="error">{{ error() }}</app-alert> }
+@if (notice()) { <app-alert kind="success">{{ notice() }}</app-alert> }
+
+<!-- Module / Solutions -->
+<section class="card">
+  <header class="card-header"><h2 class="section-title">Module / Solutions</h2></header>
+  <div class="card-body stack-sm">
+    <p class="hint">
+      For example Freshworks → IT Service, Customer Service, CRM. When a product has modules, the seller picks one on the order form;
+      it is shown on the order and its PDF / Word. The plans and prices below are the product's and are the same for every module.
+      A module's own logo is printed instead of the product's.
+    </p>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Module</th><th class="amount">Order</th><th>Status</th><th>Logo</th><th></th></tr></thead>
+      <tbody>
+        @for (m of modules(); track m.id) {
+          <tr>
+            @if (editingId() === m.id) {
+              <td><input class="field" [name]="'mn' + m.id" maxlength="100" [(ngModel)]="editName" /></td>
+              <td class="amount"><input class="field" style="width: 5rem" type="number" [name]="'mo' + m.id" [(ngModel)]="editOrder" /></td>
+              <td><span class="badge" [class.badge-success]="m.isActive">{{ m.isActive ? 'Active' : 'Inactive' }}</span></td>
+              <td></td>
+              <td class="text-right nowrap">
+                <button type="button" class="link-button text-sm" [disabled]="busy()" (click)="saveEdit(m)">Save</button>
+                <button type="button" class="link-button text-sm" style="margin-left: 0.75rem" (click)="editingId.set(null)">Cancel</button>
+              </td>
+            } @else {
+              <td>{{ m.name }}</td>
+              <td class="amount">{{ m.sortOrder }}</td>
+              <td><span class="badge" [class.badge-success]="m.isActive">{{ m.isActive ? 'Active' : 'Inactive' }}</span></td>
+              <td>
+                <div class="row-tight">
+                  @if (logoOf('m' + m.id); as src) { <img class="logo-thumb" [src]="src" alt="Logo of {{ m.name }}" /> } @else { <span class="text-xs text-muted">Product's</span> }
+                  @if (canEdit) {
+                    <label class="link-button text-sm">
+                      {{ m.hasLogo ? 'Change' : 'Upload' }}
+                      <input type="file" accept="image/png" hidden [disabled]="busy()" (change)="pickLogo($event, m)" />
+                    </label>
+                    @if (m.hasLogo) { <button type="button" class="link-button danger text-sm" [disabled]="busy()" (click)="removeLogo(m)">Remove</button> }
+                  }
+                </div>
+              </td>
+              <td class="text-right nowrap">
+                @if (canEdit) {
+                  <button type="button" class="link-button text-sm" [disabled]="busy()" (click)="edit(m)">Edit</button>
+                  <button type="button" class="link-button text-sm" style="margin-left: 0.75rem" [class.danger]="m.isActive" [disabled]="busy()" (click)="toggle(m)">{{ m.isActive ? 'Turn off' : 'Turn on' }}</button>
+                }
+              </td>
+            }
+          </tr>
+        } @empty {
+          <tr><td colspan="5" class="table-empty">No modules: the order form goes straight from product to plan.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  @if (canEdit) {
+    <form class="card-body row-tight" style="gap: 0.5rem; flex-wrap: wrap" (ngSubmit)="addModule()">
+      <input class="field" style="flex: 1; min-width: 12rem" name="newName" maxlength="100" placeholder="New module, e.g. IT Service" [(ngModel)]="newName" />
+      <input class="field" style="width: 6rem" type="number" name="newOrder" title="Order" [(ngModel)]="newOrder" />
+      <button type="submit" class="btn btn-primary" [disabled]="busy()">Add module</button>
+    </form>
+  }
+</section>

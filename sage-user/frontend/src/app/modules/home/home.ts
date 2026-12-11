@@ -44,7 +44,7 @@ export class Home implements OnInit {
   readonly pendingRequests = signal(0);
 
   /** Colour slot per status code (validated categorical palette; legend + counts carry identity too). */
-  private readonly statusSlot: Record<string, number> = { OPEN: 1, WARM: 2, WON: 3, LOST: 4, HOLD: 5, DISQUALIFIED: 6 };
+  private readonly statusSlot: Record<string, number> = { OPEN: 1, WARM: 2, WON: 3, LOST: 4, HOLD: 5, DISQUALIFIED: 6, DEMO: 7, POC: 8, PROPOSAL: 9 };
   slotOf(code: string | null): number {
     return this.statusSlot[code ?? ''] ?? 5;
   }

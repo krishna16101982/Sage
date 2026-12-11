@@ -9,10 +9,18 @@ namespace SageUserApi.Models.HttpPost
         // ---- The sale (same rules as POST api/user/sales) ----
         public Guid? CustomerId { get; set; }
         public long PlanId { get; set; }
+        /// <summary>Module / Solution of the plan's product (required when the product has modules).</summary>
+        public long? ModuleId { get; set; }
         public int Quantity { get; set; } = 1;
         /// <summary>EITHER the sale amount OR the discount (amounts before GST).</summary>
         public decimal? SaleAmount { get; set; }
         public decimal? DiscountAmount { get; set; }
+        /// <summary>Open-price plans only (plan price 0, no seat prices): the price of one plan term per unit, entered by the seller.</summary>
+        public decimal? UnitPrice { get; set; }
+        /// <summary>Sale Price of one plan term per unit, when the seller changed it (never 0); null = the price list's. The discount applies to it.</summary>
+        public decimal? SalePrice { get; set; }
+        /// <summary>One Time Charge for the order, added before GST (0 = none).</summary>
+        public decimal OtcAmount { get; set; }
         public string DurationUnit { get; set; }
         public int? DurationCount { get; set; }
         public DateOnly? StartDate { get; set; }
@@ -37,7 +45,8 @@ namespace SageUserApi.Models.HttpPost
         public OrderWording Wording { get; set; }
         /// <summary>Quantity of the plan's included item on this order (e.g. 1000 Team Link Extend seats); empty = none.</summary>
         public int? IncludedItemQuantity { get; set; }
-        /// <summary>New order from a Won lead (Lead Records > New Order): the saved order is linked to the lead.</summary>
+        /// <summary>The lead (Lead Records > Generate Quote, or picked on the form): the quotation's lead, moved to Proposal and
+        /// Won when the quotation is approved. Empty: a Proposal lead is created for the company.</summary>
         public Guid? LeadId { get; set; }
         /// <summary>Tracking status (DDL 036): Draft 1 (default), Sent to DocuSign 2, Signed 3. Cancelled 4 (edit only) cancels
         /// the sale (manager) or asks the manager to (sales person), with CancelReason.</summary>

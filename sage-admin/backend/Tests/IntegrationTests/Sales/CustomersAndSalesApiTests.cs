@@ -68,6 +68,7 @@ public class CustomersAndSalesApiTests
     {
         var none = await UserTokenAsync();
         (await Call(HttpMethod.Get, "/api/admin/customers", none)).Status.ShouldBe(403);
+        (await Call(HttpMethod.Get, "/api/admin/customers/options", none)).Status.ShouldBe(403);
         (await Call(HttpMethod.Post, "/api/admin/customers", none, new { name = "x" })).Status.ShouldBe(403);
 
         var viewer = await UserTokenAsync("Customer.View");
@@ -93,10 +94,12 @@ public class CustomersAndSalesApiTests
         bad.Status.ShouldBe(400);
         bad.Root.GetProperty("message").GetArrayLength().ShouldBe(3);
 
-        var edited = await Call(HttpMethod.Put, $"/api/admin/customers/{id}", token, new { name, gstin = "29AABCU9603R1ZM", city = "Mysuru", contactPerson = "Bill" });
+        var edited = await Call(HttpMethod.Put, $"/api/admin/customers/{id}", token, new { name, gstin = "29AABCU9603R1ZM", city = "Mysuru", contactPerson = "Bill", contactDesignation = "Head of IT" });
         edited.Status.ShouldBe(200, edited.Root.ToString());
         edited.Data.GetProperty("city").GetString().ShouldBe("Mysuru");
         edited.Data.GetProperty("contactPerson").GetString().ShouldBe("Bill");
+        edited.Data.GetProperty("contactDesignation").GetString().ShouldBe("Head of IT");
+        (await Call(HttpMethod.Get, $"/api/admin/customers?search={Uri.EscapeDataString(name)}", token)).Data.GetProperty("items")[0].GetProperty("contactDesignation").GetString().ShouldBe("Head of IT");
 
         // Another customer cannot take the same name in the same city, nor the same GSTIN.
         var other = (await Call(HttpMethod.Post, "/api/admin/customers", token, new { name = Uniq("Second "), city = "Mysuru" })).Data.GetProperty("id").GetGuid();
@@ -105,6 +108,71 @@ public class CustomersAndSalesApiTests
         (await Call(HttpMethod.Put, $"/api/admin/customers/{Guid.NewGuid()}", token, new { name = "x" })).Status.ShouldBe(404);
 
         (await _fx.Db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.AuditLogs WHERE EntityType = 'Customer' AND EntityId = @id", new[] { TestDb.P("@id", id.ToString()) })).ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Customers_KeepTheCompanyPageDetails()
+    {
+        var token = await UserTokenAsync("Customer.View", "Customer.Add", "Customer.Edit");
+        var options = await Call(HttpMethod.Get, "/api/admin/customers/options", token);
+        options.Status.ShouldBe(200, options.Root.ToString());
+        int First(string list) => options.Data.GetProperty(list).EnumerateArray().First(v => v.GetProperty("isActive").GetBoolean()).GetProperty("id").GetInt32();
+        int industry = First("industries"), businessType = First("businessTypes"), customerType = First("customerTypes");
+        int companyFor = First("companyFor"), clientType = First("clientTypes"), distributor = First("distributors");
+        var manager = await SellerAsync("SalesPerson");
+
+        // Add: company details and the three contacts (the account fields are for the edit page).
+        var name = Uniq("Globex ");
+        object Body(object? extra = null) => new
+        {
+            name, city = "Noida", state = "UP", pincode = "201301", pan = "aapfu0939f", cin = "u72900dl2005ptc123456", tan = "dela12345b",
+            industryId = industry, businessTypeId = businessType, customerTypeId = customerType,
+            contactPerson = "Nikunj", email = "ceo@globex.example.com", phone = "9818755155",
+            itContactName = "Ravi", itContactEmail = "it@globex.example.com", itContactPhone = "9818755156",
+            financeContactName = "Ravi", financeContactEmail = "it@globex.example.com", financeContactPhone = "9818755156",
+            monitoringContact = "it",
+            companyForId = extra == null ? (int?)null : companyFor, clientTypeId = extra == null ? (int?)null : clientType,
+            distributorId = extra == null ? (int?)null : distributor,
+            keyAccountManagerId = extra == null ? (Guid?)null : manager.PublicId, accountManagerId = extra == null ? (Guid?)null : manager.PublicId
+        };
+        var created = await Call(HttpMethod.Post, "/api/admin/customers", token, Body());
+        created.Status.ShouldBe(201, created.Root.ToString());
+        created.Data.GetProperty("pan").GetString().ShouldBe("AAPFU0939F");
+        created.Data.GetProperty("cin").GetString().ShouldBe("U72900DL2005PTC123456");
+        created.Data.GetProperty("tan").GetString().ShouldBe("DELA12345B");
+        created.Data.GetProperty("pincode").GetString().ShouldBe("201301");
+        created.Data.GetProperty("industryName").GetString().ShouldNotBeNullOrEmpty();
+        created.Data.GetProperty("itContactEmail").GetString().ShouldBe("it@globex.example.com");
+        created.Data.GetProperty("monitoringContact").GetString().ShouldBe("IT");
+        created.Data.GetProperty("keyAccountManagerId").ValueKind.ShouldBe(System.Text.Json.JsonValueKind.Null);
+        var id = created.Data.GetProperty("id").GetGuid();
+
+        // Edit: company for, client type, distributor and the two managers.
+        var edited = await Call(HttpMethod.Put, $"/api/admin/customers/{id}", token, Body(true));
+        edited.Status.ShouldBe(200, edited.Root.ToString());
+        edited.Data.GetProperty("companyForId").GetInt32().ShouldBe(companyFor);
+        edited.Data.GetProperty("clientTypeName").GetString().ShouldNotBeNullOrEmpty();
+        edited.Data.GetProperty("distributorId").GetInt32().ShouldBe(distributor);
+        edited.Data.GetProperty("keyAccountManagerId").GetGuid().ShouldBe(manager.PublicId);
+        edited.Data.GetProperty("accountManagerName").GetString()!.ShouldStartWith("Sam ");
+        var listed = await Call(HttpMethod.Get, $"/api/admin/customers?search={Uri.EscapeDataString(name)}", token);
+        listed.Data.GetProperty("items")[0].GetProperty("keyAccountManagerId").GetGuid().ShouldBe(manager.PublicId);
+
+        // A manager who has since been turned off stays on the company; nobody inactive can be newly chosen.
+        await _fx.Db.ExecuteNonQueryAsync("UPDATE dbo.SalesUsers SET Status = 'Inactive' WHERE Id = @id", new[] { TestDb.P("@id", manager.Id) });
+        (await Call(HttpMethod.Put, $"/api/admin/customers/{id}", token, Body(true))).Status.ShouldBe(200);
+        var fresh = (await Call(HttpMethod.Post, "/api/admin/customers", token, new { name = Uniq("Fresh "), keyAccountManagerId = manager.PublicId }));
+        fresh.Status.ShouldBe(400);
+        fresh.FirstMessage.ShouldBe("Choose an active sales user as the key account manager");
+        (await Call(HttpMethod.Post, "/api/admin/customers", token, new { name = Uniq("Fresh "), accountManagerId = Guid.NewGuid() })).Status.ShouldBe(400);
+
+        // A value of another list is refused by the database; bad formats by the API.
+        var wrongList = await Call(HttpMethod.Post, "/api/admin/customers", token, new { name = Uniq("Wrong "), industryId = businessType });
+        wrongList.Status.ShouldBe(400);
+        wrongList.FirstMessage.ShouldBe("Choose the industry from the list");
+        var bad = await Call(HttpMethod.Post, "/api/admin/customers", token, new { name = Uniq("Bad "), pincode = "12345", pan = "X", cin = "Y", tan = "Z", itContactEmail = "no", monitoringContact = "Boss" });
+        bad.Status.ShouldBe(400);
+        bad.Root.GetProperty("message").GetArrayLength().ShouldBe(6);
     }
 
     // ---------------- sales ----------------
@@ -181,5 +249,32 @@ public class CustomersAndSalesApiTests
         var options = (await Call(HttpMethod.Get, "/api/admin/sales/sellers", token)).Data.EnumerateArray().Select(x => x.GetProperty("id").GetGuid()).ToList();
         options.ShouldContain(a.PublicId);
         options.ShouldContain(m.PublicId);
+    }
+
+    [Fact]
+    public async Task Sale_ShowsItsQuotation_AndItsLog_TrackingChangesIncluded()
+    {
+        var seller = await SellerAsync();
+        var saleId = await SaleAsync(seller, await CustomerRowAsync(), await PlanAsync(), 900m);
+        var qt = Uniq("QT-");
+        var id = await _fx.Db.ExecuteScalarAsync<long>(
+            "UPDATE dbo.Sales SET QuoteStatus = 'Approved', QuoteNumber = @q OUTPUT INSERTED.Id WHERE PublicId = @p",
+            new[] { TestDb.P("@q", qt), TestDb.P("@p", saleId) });
+        await _fx.Db.ExecuteNonQueryAsync(
+            @"INSERT dbo.QuotationUpdates (SaleId, Kind, OldValue, NewValue, Note, SalesUserId) VALUES
+                (@s, 'Created', NULL, @q, NULL, @u), (@s, 'Tracking', N'Draft', N'Sent to DocuSign', NULL, @u), (@s, 'Comment', NULL, N'Client asked for a call', NULL, @u)",
+            new[] { TestDb.P("@s", id), TestDb.P("@q", qt), TestDb.P("@u", seller.Id) });
+
+        (await Call(HttpMethod.Get, $"/api/admin/sales/{saleId}/updates", await UserTokenAsync("Customer.View"))).Status.ShouldBe(403);
+        var token = await UserTokenAsync("Sales.View");
+        (await Call(HttpMethod.Get, $"/api/admin/sales/{saleId}", token)).Data.GetProperty("quoteNumber").GetString().ShouldBe(qt);
+        var log = await Call(HttpMethod.Get, $"/api/admin/sales/{saleId}/updates?page=1&pageSize=2", token);
+        log.Status.ShouldBe(200);
+        log.Data.GetProperty("totalCount").GetInt32().ShouldBe(3);
+        var items = log.Data.GetProperty("items").EnumerateArray().ToList();
+        items.Select(i => i.GetProperty("kind").GetString()).ShouldBe(new[] { "Comment", "Tracking" });   // newest first, a page at a time
+        items[1].GetProperty("oldValue").GetString().ShouldBe("Draft");
+        items[1].GetProperty("newValue").GetString().ShouldBe("Sent to DocuSign");
+        items[1].GetProperty("byName").GetString()!.ShouldStartWith("Sam");
     }
 }

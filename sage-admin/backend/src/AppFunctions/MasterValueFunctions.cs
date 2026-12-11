@@ -22,7 +22,8 @@ using static SageCommonLib.AppFunctions.Sql;
 namespace SageAdminApi.AppFunctions
 {
     /// <summary>
-    /// Order form lists (dbo.MasterValues): billing frequency, billing method, payment method and payment term. Admins add
+    /// Lists (dbo.MasterValues): the order form's (billing frequency, billing method, payment method, payment term, currency)
+    /// and the company page's (company for, client type, distributor, industry, business type, type of customer). Admins add
     /// values, rename them, reorder them, turn them off and choose each list's default (filled in on a new order form).
     /// </summary>
     public partial class MasterValueFunctions : IMasterValueFunctions
@@ -31,7 +32,10 @@ namespace SageAdminApi.AppFunctions
         public static readonly (string Type, string Label)[] Lists =
         {
             ("BillingFrequency", "Billing frequency"), ("BillingMethod", "Billing method"),
-            ("PaymentMethod", "Payment method"), ("PaymentTerm", "Payment term"), ("Currency", "Currency")
+            ("PaymentMethod", "Payment method"), ("PaymentTerm", "Payment term"), ("Currency", "Currency"), ("PaidMonths", "Paid months"),
+            ("CompanyFor", "Company for"), ("ClientType", "Client type"), ("Distributor", "Distributor"),
+            ("Industry", "Industry"), ("BusinessType", "Business type"), ("CustomerType", "Type of customer"),
+            ("SolutionArea", "Solution area (Cyber Security products)")
         };
 
         [GeneratedRegex("^[A-Z0-9_]{1,30}$")]
@@ -69,7 +73,14 @@ namespace SageAdminApi.AppFunctions
             StringBuilder _sqlQuery = new StringBuilder();
             _sqlQuery.Append(" SELECT m.Id, m.MasterType, m.Code, m.Name, m.SortOrder, m.IsDefault, m.IsActive, m.UpdatedAtUtc, ");
             _sqlQuery.Append("        (SELECT COUNT(*) FROM dbo.Sales s WHERE s.BillingFrequencyId = m.Id OR s.BillingMethodId = m.Id ");
-            _sqlQuery.Append("                                             OR s.PaymentMethodId = m.Id OR s.PaymentTermId = m.Id OR s.CurrencyId = m.Id) AS UsedBy ");
+            _sqlQuery.Append("                                             OR s.PaymentMethodId = m.Id OR s.PaymentTermId = m.Id OR s.CurrencyId = m.Id) ");
+            _sqlQuery.Append("        + (SELECT COUNT(*) FROM dbo.Customers c WHERE c.IsActive = 1 AND (c.IndustryId = m.Id OR c.BusinessTypeId = m.Id OR c.CustomerTypeId = m.Id ");
+            _sqlQuery.Append("                                             OR c.CompanyForId = m.Id OR c.ClientTypeId = m.Id OR c.DistributorId = m.Id)) ");
+            // Products (DDL 054): their solution area and distributor.
+            _sqlQuery.Append("        + (SELECT COUNT(*) FROM dbo.Products p WHERE p.SolutionAreaId = m.Id OR p.DistributorId = m.Id) ");
+            // Paid months (DDL 050): order-form orders paid for that many months.
+            _sqlQuery.Append("        + CASE WHEN m.MasterType = 'PaidMonths' THEN (SELECT COUNT(*) FROM dbo.Sales s WHERE s.BillingFrequencyId IS NOT NULL ");
+            _sqlQuery.Append("               AND CASE s.DurationUnit WHEN 'Year' THEN 12 WHEN 'Quarter' THEN 3 ELSE 1 END * s.DurationCount = TRY_CAST(m.Code AS INT)) ELSE 0 END AS UsedBy ");
             _sqlQuery.Append(" FROM dbo.MasterValues m ");
             if (_id.HasValue) _sqlQuery.Append(" WHERE m.Id = @id ");
             _sqlQuery.Append(" ORDER BY m.MasterType, m.SortOrder, m.Name ");
@@ -120,6 +131,8 @@ namespace SageAdminApi.AppFunctions
                 var _errors = new List<string>();
                 if (!Lists.Any(l => l.Type == _type)) _errors.Add("Choose a list.");
                 if (string.IsNullOrEmpty(_code) || !CodeRegex().IsMatch(_code)) _errors.Add("Code: 1 to 30 capital letters, digits or _.");
+                else if (_type == "PaidMonths" && !(int.TryParse(_code, out int _months) && _months >= 1 && _months <= 120 && _code == _months.ToString()))
+                    _errors.Add("Paid months: the code is the number of months, 1 to 120.");
                 if (string.IsNullOrEmpty(_name) || _name.Length > 100) _errors.Add("Name is required (up to 100 characters).");
                 if (_params.SortOrder < 0 || _params.SortOrder > 10000) _errors.Add("Order must be between 0 and 10000.");
                 if (_errors.Count > 0) return (null, Invalid(_errors, _methodName));

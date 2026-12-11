@@ -34,6 +34,11 @@ namespace SageUserApi.Models
         public decimal Price { get; set; }
         /// <summary>Cost per unit (INR) for one plan term.</summary>
         public decimal Cost { get; set; }
+        /// <summary>Base + extra price (DDL 038): Price covers this many units; each unit above costs ExtraUnitPrice. Null = per unit.</summary>
+        public int? IncludedUnits { get; set; }
+        public decimal? ExtraUnitPrice { get; set; }
+        /// <summary>Fixed, SeatRanges, Open (the seller enters the price) or BasePlusExtra (DDL 040).</summary>
+        public string PriceType { get; set; } = "Fixed";
         /// <summary>True when the plan is priced by seat range (even if the current financial year has no prices yet).</summary>
         public bool HasSeatPrices { get; set; }
         /// <summary>The financial year SeatPrices are for (the current one: 2027 = FY27 = Apr 2026 to Mar 2027).</summary>
@@ -59,6 +64,24 @@ namespace SageUserApi.Models
         public string Name { get; set; } = string.Empty;
         public string Description { get; set; }
         public List<CatalogPlan> Plans { get; set; } = new List<CatalogPlan>();
+        /// <summary>Module / Solutions (DDL 037), active ones: when there are any, the order form asks for one. The plans
+        /// are the product's, the same for every module.</summary>
+        public List<CatalogModule> Modules { get; set; } = new List<CatalogModule>();
+        /// <summary>What it is counted in, singular (e.g. Employee); null = Seat (DDL 042).</summary>
+        public string UnitName { get; set; }
+        /// <summary>Cyber Security products: the solution area (e.g. Endpoint Security); null = none (DDL 054).</summary>
+        public string SolutionArea { get; set; }
+        /// <summary>The distributor ("Disti", e.g. iValue); null = none (DDL 054).</summary>
+        public string Distributor { get; set; }
+        /// <summary>The product's own standard order form wording (DDL 041); null sections use the general text.</summary>
+        public OrderWording Wording { get; set; }
+    }
+
+    /// <summary>A Module / Solution of a product, e.g. Freshworks "IT Service".</summary>
+    public class CatalogModule
+    {
+        public long Id { get; set; }
+        public string Name { get; set; } = string.Empty;
     }
 
     public class CatalogCategory
@@ -71,11 +94,45 @@ namespace SageUserApi.Models
 
     #endregion
 
-    public class CustomerDto
+    /// <summary>GET api/user/customers/i2k2?search=: one company found in i2k2.</summary>
+    public class I2k2CompanyMatch
+    {
+        public long I2k2CompanyId { get; set; }
+        public string Name { get; set; } = string.Empty;
+        /// <summary>The contact person (i2k2's client_name), to tell companies of the same name apart.</summary>
+        public string ContactName { get; set; }
+        /// <summary>The Sage company already linked to it, if any.</summary>
+        public Guid? SageId { get; set; }
+    }
+
+    /// <summary>GET api/user/customers/i2k2/{id}: one i2k2 company's details, to fill the form (null = i2k2 sent nothing usable).</summary>
+    public class I2k2CompanyDetails
+    {
+        public long I2k2CompanyId { get; set; }
+        public string CompanyName { get; set; }
+        /// <summary>The contact person (i2k2's client_name).</summary>
+        public string ContactName { get; set; }
+        /// <summary>Only a valid email.</summary>
+        public string Email { get; set; }
+        /// <summary>10 digits, or null when i2k2's number is not a phone number.</summary>
+        public string Phone { get; set; }
+        public string Address { get; set; }
+        public string City { get; set; }
+        public string State { get; set; }
+        public string Country { get; set; }
+        /// <summary>The Sage company already linked to it, if any.</summary>
+        public Guid? SageId { get; set; }
+        /// <summary>True: the details saved in Sage (the company is already there); false: i2k2's.</summary>
+        public bool FromSage { get; set; }
+    }
+
+    /// <summary>A company, with the company page's extra fields.</summary>
+    public class CustomerDto : SageCommonLib.Models.CompanyDetailsView
     {
         public Guid Id { get; set; }
         public string Name { get; set; } = string.Empty;
         public string ContactPerson { get; set; }
+        public string ContactDesignation { get; set; }
         public string Email { get; set; }
         public string Phone { get; set; }
         public string Gstin { get; set; }
@@ -98,6 +155,8 @@ namespace SageUserApi.Models
         public string CategoryName { get; set; } = string.Empty;
         public string ProductName { get; set; } = string.Empty;
         public string PlanName { get; set; } = string.Empty;
+        /// <summary>Module / Solution of the order (DDL 037), or null.</summary>
+        public string ModuleName { get; set; }
         public Guid SellerId { get; set; }
         public string SellerName { get; set; } = string.Empty;
         public int Quantity { get; set; }
@@ -134,9 +193,16 @@ namespace SageUserApi.Models
         public int FreeMonths { get; set; }
         /// <summary>SaleAmount + GST.</summary>
         public decimal TotalAmount { get; set; }
-        /// <summary>The lead this order was made from (Lead Records > New Order), if any.</summary>
+        /// <summary>The lead this order was made from (Lead Records > Generate Quote), if any.</summary>
         public string LeadNumber { get; set; }
         public Guid? LeadId { get; set; }
+        /// <summary>Quotations (DDL 056): Pending, Approved or Rejected; null for an order saved directly. QuoteNumber is the QT
+        /// number (SaleNumber is the same until it is approved, then the order number).</summary>
+        public string QuoteStatus { get; set; }
+        public string QuoteNumber { get; set; }
+        /// <summary>When and by whom the quotation was approved or rejected.</summary>
+        public DateTime? QuoteDecidedAtUtc { get; set; }
+        public string QuoteDecidedByName { get; set; }
         /// <summary>Cancellation requests for this sale, newest first (single-sale view only).</summary>
         public List<CancelRequestDto> CancelRequests { get; set; }
     }

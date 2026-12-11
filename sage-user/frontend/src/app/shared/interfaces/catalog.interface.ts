@@ -16,6 +16,11 @@ export interface CatalogPlan {
   includedItemQuantity: number | null;
   /** List price per unit for one plan term. */
   price: number;
+  /** Base + extra price: price covers this many units; each unit above costs extraUnitPrice. Null = per unit. */
+  includedUnits?: number | null;
+  extraUnitPrice?: number | null;
+  /** Fixed | SeatRanges | Open (the seller enters the price) | BasePlusExtra. */
+  priceType?: 'Fixed' | 'SeatRanges' | 'Open' | 'BasePlusExtra';
   /** Cost per unit for one plan term. */
   cost: number;
   /** Priced by seat range per financial year (then price/cost above are not used on the order form). */
@@ -41,6 +46,22 @@ export interface CatalogProduct {
   name: string;
   description: string | null;
   plans: CatalogPlan[];
+  /** Module / Solutions: when there are any, the order form asks for one. The plans are the product's. */
+  modules: CatalogModule[];
+  /** What it is counted in, singular (e.g. Employee); null = Seat. */
+  unitName?: string | null;
+  /** Cyber Security products: the solution area (e.g. Endpoint Security). */
+  solutionArea?: string | null;
+  /** The distributor ("Disti", e.g. iValue). */
+  distributor?: string | null;
+  /** The product's own standard order form wording; missing / empty sections use the general text. */
+  wording?: Partial<Record<'signReturnLine' | 'signReturnInstruction' | 'orderNotes' | 'freeMonthNote' | 'taxInformation' | 'signatureClauses' | 'footer', string | null>> | null;
+}
+
+/** A Module / Solution of a product, e.g. Freshworks "IT Service". */
+export interface CatalogModule {
+  id: number;
+  name: string;
 }
 
 /** Company rules for recording a sale (Admin Panel > Settings). */

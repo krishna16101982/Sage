@@ -7,11 +7,13 @@ import { ProductsService } from '../../../services/products/products.service';
 import { errorText } from '../../../services/rest/global-rest-service';
 import type { Product, ProductCategory } from '../../../shared/interfaces/product.interface';
 import { ProductsForm } from '../products-form/products-form.component';
+import { ProductModules } from '../product-modules/product-modules.component';
+import { ProductWording } from '../product-wording/product-wording.component';
 
 /** /products/:id/edit — edit a product. */
 @Component({
   selector: 'app-products-edit',
-  imports: [Alert, PageHeader, ProductsForm],
+  imports: [Alert, PageHeader, ProductsForm, ProductModules, ProductWording],
   templateUrl: './products-edit.component.html',
 })
 export class ProductsEdit implements OnInit {

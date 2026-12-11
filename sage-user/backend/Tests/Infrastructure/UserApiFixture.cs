@@ -40,9 +40,13 @@ public sealed class UserApiFixture : IAsyncLifetime
     private readonly SqlServerFixture _sql = new();
     public WebApplicationFactory<Program> Factory { get; private set; } = default!;
     public IDatabaseFunctions Db { get; private set; } = default!;
+    /// <summary>The throw-away test database (for running one script again, e.g. a data conversion).</summary>
+    public string ConnectionString => _sql.ConnectionString;
     public CapturingNotifier Notifier { get; } = new();
     /// <summary>Order form PDFs made by the tests (not the real storage folder).</summary>
     public static string OrderFormsPath { get; } = Path.Combine(Path.GetTempPath(), "sage-tests-order-forms", "user-" + Guid.NewGuid().ToString("N")[..8]);
+    /// <summary>This run's logo folder (OrderFormPdf:LogoPath).</summary>
+    public static string LogosPath { get; } = Path.Combine(Path.GetTempPath(), "sage-tests-logos", "user-" + Guid.NewGuid().ToString("N")[..8]);
 
     public async Task InitializeAsync()
     {
@@ -58,9 +62,17 @@ public sealed class UserApiFixture : IAsyncLifetime
                 ["JwtIssuerOptions:SecurityKey"] = JwtKey,
                 ["AuthSettings:PasswordHashIterations"] = "1000",
                 ["AuthSettings:RefreshCookieSecure"] = "false",
+                // appsettings.json signs in through i2k2; the tests use Sage's own passwords (I2k2LoginApiTests covers i2k2).
+                ["AuthSettings:LoginSource"] = "Database",
                 ["RateLimiting:AuthPermitPerMinute"] = "100000",
                 ["Serilog:FilePath"] = Path.Combine(Path.GetTempPath(), "sage-user-tests-logs"),
                 ["OrderFormPdf:StoragePath"] = OrderFormsPath,
+                ["OrderFormPdf:LogoPath"] = LogosPath,
+                // The company API is switched off in tests (never the real server).
+                ["CompanyApi:BaseUrl"] = "",
+                ["CompanyApi:RequestLogFolder"] = "",   // never save test calls
+                ["CompanyApi:Username"] = "",
+                ["CompanyApi:Password"] = "",
             }));
             b.ConfigureTestServices(services =>
             {

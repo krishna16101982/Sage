@@ -605,3 +605,11 @@
   @media (max-width: 900px) { .form-grid-3, .form-grid-4, .form-grid-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 640px) { .form-grid-3, .form-grid-4, .form-grid-5 { grid-template-columns: 1fr; } }
 }
+
+/* Product Catalog: order form logo previews (light checkerboard shows transparency). */
+.logo-box { width: 15rem; height: 5rem; display: flex; align-items: center; justify-content: center; padding: 0.5rem;
+            border: 1px dashed var(--color-border); border-radius: 0.5rem;
+            background: repeating-conic-gradient(#f1f3f6 0% 25%, #ffffff 0% 50%) 50% / 16px 16px; }
+.logo-box img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.logo-thumb { height: 1.75rem; max-width: 6rem; object-fit: contain; }
+

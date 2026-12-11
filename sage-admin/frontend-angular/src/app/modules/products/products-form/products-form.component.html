@@ -7,7 +7,44 @@
   </label>
   <label class="field-label">Code <input class="field" name="code" required maxlength="50" placeholder="e.g. GreytHR" [disabled]="!!product()" [(ngModel)]="code" /></label>
   <label class="field-label">Name <input class="field" name="name" required maxlength="100" [(ngModel)]="name" /></label>
-  <label class="field-label">Description <textarea class="field" name="description" rows="2" maxlength="500" [(ngModel)]="description"></textarea></label>
+  <label class="field-label">Description <textarea class="field" name="description" rows="2" maxlength="500" [(ngModel)]="description"></textarea>
+    <span class="hint">For Cyber Security products: the enterprise sales positioning, shown on the order form.</span>
+  </label>
+  <label class="field-label">Solution area
+    <select class="field" name="solutionAreaId" [(ngModel)]="solutionAreaId">
+      <option [ngValue]="null">— None —</option>
+      @for (o of usable(options().solutionAreas, product()?.solutionAreaId); track o.id) {
+        <option [ngValue]="o.id">{{ o.name }}{{ o.isActive ? '' : ' (inactive)' }}</option>
+      }
+    </select>
+    <span class="hint">Cyber Security products, e.g. Endpoint Security. The list is in Settings &gt; Lists &gt; Solution area.</span>
+  </label>
+  <label class="field-label">Distributor (Disti)
+    <select class="field" name="distributorId" [(ngModel)]="distributorId">
+      <option [ngValue]="null">— None —</option>
+      @for (o of usable(options().distributors, product()?.distributorId); track o.id) {
+        <option [ngValue]="o.id">{{ o.name }}{{ o.isActive ? '' : ' (inactive)' }}</option>
+      }
+    </select>
+    <span class="hint">e.g. iValue. The list is in Settings &gt; Lists &gt; Distributor.</span>
+  </label>
+  <label class="field-label">Counted in (unit name)
+    <input class="field" name="unitName" maxlength="30" placeholder="Seat" [(ngModel)]="unitName" />
+    <span class="hint">Singular, e.g. Employee or User. The order form then says "Employees" and "per employee". Empty = Seat.</span>
+  </label>
+  <div class="field-label">Logo
+    <div class="row-tight" style="gap: 1rem; align-items: center; flex-wrap: wrap">
+      <div class="logo-box">
+        @if (logoSrc(); as src) { <img [src]="src" alt="Logo" /> } @else { <span class="text-xs text-muted">No logo</span> }
+      </div>
+      <label class="btn btn-secondary" [class.disabled]="busy()">
+        {{ logoSrc() ? 'Change logo' : 'Choose logo' }}
+        <input type="file" name="logo" accept="image/png" hidden [disabled]="busy()" (change)="pickLogo($event)" />
+      </label>
+      @if (logoSrc()) { <button type="button" class="link-button danger text-sm" [disabled]="busy()" (click)="removeLogo()">Remove</button> }
+    </div>
+    <span class="hint">Printed at the top of this product's order form PDF and Word file. PNG, transparent background, wide (about 600 × 150 px), at most 1 MB.@if (logoPath()) { Saved as {{ logoPath() }}. }</span>
+  </div>
   <label class="field-label">Sort order <input class="field" name="sortOrder" type="number" [(ngModel)]="sortOrder" /></label>
   @if (product()) {
     <label class="checkbox-label"><input type="checkbox" name="active" [(ngModel)]="active" /> Active <span class="hint">(inactive products cannot be sold)</span></label>

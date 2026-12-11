@@ -1,10 +1,11 @@
 namespace SageAdminApi.Models.HttpPost
 {
-    /// <summary>Body of POST api/admin/customers and PUT api/admin/customers/{id}.</summary>
-    public class HttpCustomerPostParams
+    /// <summary>Body of POST api/admin/customers and PUT api/admin/customers/{id} (plus the company page's extra fields).</summary>
+    public class HttpCustomerPostParams : SageCommonLib.Models.CompanyDetailsInput
     {
         public string Name { get; set; } = string.Empty;
         public string ContactPerson { get; set; }
+        public string ContactDesignation { get; set; }
         public string Email { get; set; }
         public string Phone { get; set; }
         public string Gstin { get; set; }

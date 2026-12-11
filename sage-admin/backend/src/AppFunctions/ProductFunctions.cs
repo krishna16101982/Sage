@@ -31,8 +31,13 @@ namespace SageAdminApi.AppFunctions
     {
         // The three catalog tables are read whole (tens of rows) or by Id; the caller adds WHERE / ORDER BY.
         private const string CategoryColumns = " SELECT Id, Code, Name, Description, SortOrder, IsActive FROM dbo.ProductCategories ";
-        private const string ProductColumns = " SELECT Id, CategoryId, Code, Name, Description, SortOrder, IsActive FROM dbo.Products ";
-        private const string PlanColumns = " SELECT Id, ProductId, Name, Description, IncludedItemTitle, IncludedItemDescription, IncludedItemQuantity, DurationUnit, DurationCount, Price, Cost, SortOrder, IsActive, "
+        private const string ProductColumns = " SELECT Id, CategoryId, Code, Name, Description, SortOrder, IsActive, UnitName, LogoPath, SolutionAreaId, DistributorId, "
+                                            + " (SELECT m.Name FROM dbo.MasterValues m WHERE m.Id = dbo.Products.SolutionAreaId) AS SolutionAreaName, "
+                                            + " (SELECT m.Name FROM dbo.MasterValues m WHERE m.Id = dbo.Products.DistributorId) AS DistributorName, "
+                                            + " CAST(CASE WHEN Logo IS NULL AND LogoPath IS NULL THEN 0 ELSE 1 END AS BIT) AS HasLogo, LogoUpdatedAtUtc FROM dbo.Products ";
+        internal const string ModuleColumns = " SELECT Id, ProductId, Name, SortOrder, IsActive, LogoPath, "
+                                            + " CAST(CASE WHEN Logo IS NULL AND LogoPath IS NULL THEN 0 ELSE 1 END AS BIT) AS HasLogo, LogoUpdatedAtUtc FROM dbo.ProductModules ";
+        private const string PlanColumns = " SELECT Id, ProductId, Name, Description, IncludedItemTitle, IncludedItemDescription, IncludedItemQuantity, DurationUnit, DurationCount, Price, Cost, SortOrder, IsActive, IncludedUnits, ExtraUnitPrice, ExtraUnitCost, PriceType, "
                                          + " CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.ProductPlanSeatPrices sp WHERE sp.PlanId = dbo.ProductPlans.Id) THEN 1 ELSE 0 END AS BIT) AS HasSeatPrices "
                                          + " FROM dbo.ProductPlans ";
 
@@ -68,8 +73,31 @@ namespace SageAdminApi.AppFunctions
             Name = _row.GetText("Name"),
             Description = _row.GetText("Description"),
             SortOrder = _row.GetInt("SortOrder"),
-            IsActive = _row.GetBool("IsActive")
+            IsActive = _row.GetBool("IsActive"),
+            UnitName = _row.GetText("UnitName"),
+            SolutionAreaId = _row.GetNullableInt("SolutionAreaId"),
+            SolutionAreaName = _row.GetText("SolutionAreaName"),
+            DistributorId = _row.GetNullableInt("DistributorId"),
+            DistributorName = _row.GetText("DistributorName"),
+            HasLogo = _row.GetBool("HasLogo"),
+            LogoPath = _row.GetText("LogoPath"),
+            LogoVersion = LogoVersionOf(_row)
         };
+
+        internal static ProductModuleDto MapModule(DataRow _row) => new ProductModuleDto
+        {
+            Id = _row.GetLong("Id"),
+            ProductId = _row.GetLong("ProductId"),
+            Name = _row.GetText("Name"),
+            SortOrder = _row.GetInt("SortOrder"),
+            IsActive = _row.GetBool("IsActive"),
+            HasLogo = _row.GetBool("HasLogo"),
+            LogoPath = _row.GetText("LogoPath"),
+            LogoVersion = LogoVersionOf(_row)
+        };
+
+        internal static string LogoVersionOf(DataRow _row)
+            => _row.GetBool("HasLogo") && _row["LogoUpdatedAtUtc"] != DBNull.Value ? _row.GetUtc("LogoUpdatedAtUtc").Ticks.ToString() : null;
 
         private static ProductPlanDto MapPlan(DataRow _row) => new ProductPlanDto
         {
@@ -80,6 +108,10 @@ namespace SageAdminApi.AppFunctions
             IncludedItemTitle = _row.GetText("IncludedItemTitle"),
             IncludedItemDescription = _row.GetText("IncludedItemDescription"),
             IncludedItemQuantity = _row.GetNullableInt("IncludedItemQuantity"),
+            IncludedUnits = _row.GetNullableInt("IncludedUnits"),
+            ExtraUnitPrice = _row.IsNull("ExtraUnitPrice") ? null : _row.GetDecimal("ExtraUnitPrice"),
+            ExtraUnitCost = _row.IsNull("ExtraUnitCost") ? null : _row.GetDecimal("ExtraUnitCost"),
+            PriceType = _row.GetText("PriceType"),
             DurationUnit = _row.GetText("DurationUnit"),
             DurationCount = _row.GetInt("DurationCount"),
             Price = _row.GetDecimal("Price"),
@@ -88,6 +120,16 @@ namespace SageAdminApi.AppFunctions
             IsActive = _row.GetBool("IsActive"),
             HasSeatPrices = _row.GetBool("HasSeatPrices")
         };
+
+        /// <summary>A unit name as saved: tags removed, at most 30 characters, empty = null (Seat).</summary>
+        private static string UnitName(string _value)
+        {
+            string _clean = Clean(_value);
+            return string.IsNullOrEmpty(_clean) ? null : _clean.Length > 30 ? _clean[..30] : _clean;
+        }
+
+        /// <summary>A chosen list value: null when none (0 or less counts as none).</summary>
+        private static int? ListValueId(int? _id) => _id.HasValue && _id.Value > 0 ? _id : null;
 
         /// <summary>Runs one catalog SELECT and maps its rows.</summary>
         private async Task<List<T>> ReadAsync<T>(string _sql, long? _id, Func<DataRow, T> _map, CancellationToken _ct)
@@ -109,8 +151,8 @@ namespace SageAdminApi.AppFunctions
 
         // Audit snapshots: business fields only.
         private static object Snapshot(ProductCategoryDto c) => c == null ? null : new { c.Code, c.Name, c.Description, c.SortOrder, c.IsActive };
-        private static object Snapshot(ProductDto p) => p == null ? null : new { p.CategoryId, p.Code, p.Name, p.Description, p.SortOrder, p.IsActive };
-        private static object Snapshot(ProductPlanDto p) => p == null ? null : new { p.ProductId, p.Name, p.Description, p.IncludedItemTitle, p.IncludedItemDescription, p.IncludedItemQuantity, p.DurationUnit, p.DurationCount, p.Price, p.Cost, p.SortOrder, p.IsActive };
+        private static object Snapshot(ProductDto p) => p == null ? null : new { p.CategoryId, p.Code, p.Name, p.Description, p.SortOrder, p.IsActive, p.UnitName, p.SolutionAreaName, p.DistributorName };
+        private static object Snapshot(ProductPlanDto p) => p == null ? null : new { p.ProductId, p.Name, p.Description, p.IncludedItemTitle, p.IncludedItemDescription, p.IncludedItemQuantity, p.DurationUnit, p.DurationCount, p.Price, p.Cost, p.SortOrder, p.IsActive, p.IncludedUnits, p.ExtraUnitPrice, p.ExtraUnitCost, p.PriceType };
 
         private Task AuditAsync(long? _actorUserId, ApplicationEnumeration.AuditAction _action, ApplicationEnumeration.ObjectType _type, long _id, object _old, object _new, string _ipAddress, CancellationToken _ct)
             => _auditFunctions.LogAsync(_actorUserId, _action.ToString(), _type.ToString(), _id.ToString(), _old, _new, _ipAddress, _ct);
@@ -125,13 +167,20 @@ namespace SageAdminApi.AppFunctions
             string _methodName = "F:Product:GetCatalog";
             try
             {
-                // The catalog is small (tens of products): read the three tables and build the tree here.
+                // The catalog is small (tens of products): read the tables and build the tree here.
                 List<ProductCategoryDto> _categories = await ReadAsync(CategoryColumns + " ORDER BY SortOrder, Name ", null, MapCategory, _ct);
                 List<ProductDto> _products = await ReadAsync(ProductColumns + " ORDER BY SortOrder, Name ", null, MapProduct, _ct);
                 List<ProductPlanDto> _plans = await ReadAsync(PlanColumns + " ORDER BY SortOrder, Price, Name ", null, MapPlan, _ct);
 
+                List<ProductModuleDto> _modules = await ReadAsync(ModuleColumns + " ORDER BY SortOrder, Name ", null, MapModule, _ct);
+
                 ILookup<long, ProductPlanDto> _plansByProduct = _plans.Where(p => _includeInactive || p.IsActive).ToLookup(p => p.ProductId);
-                foreach (ProductDto _product in _products) _product.Plans = _plansByProduct[_product.Id].ToList();
+                ILookup<long, ProductModuleDto> _modulesByProduct = _modules.Where(m => _includeInactive || m.IsActive).ToLookup(m => m.ProductId);
+                foreach (ProductDto _product in _products)
+                {
+                    _product.Plans = _plansByProduct[_product.Id].ToList();
+                    _product.Modules = _modulesByProduct[_product.Id].ToList();
+                }
                 ILookup<long, ProductDto> _productsByCategory = _products.Where(p => _includeInactive || p.IsActive).ToLookup(p => p.CategoryId);
                 foreach (ProductCategoryDto _category in _categories) _category.Products = _productsByCategory[_category.Id].ToList();
 
@@ -206,6 +255,30 @@ namespace SageAdminApi.AppFunctions
             }
         }
 
+        public async Task<(ProductOptions options, IFunctionReturn functionReturn)> GetProductOptionsAsync(CancellationToken _ct = default)
+        {
+            string _methodName = "F:Product:GetOptions";
+            try
+            {
+                (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
+                    " SELECT Id, MasterType, Name, IsActive FROM dbo.MasterValues WHERE MasterType IN ('SolutionArea', 'Distributor') ORDER BY SortOrder, Name ",
+                    null, _methodName, _ct);
+                if (!_functionReturn.Status) return (null, _functionReturn);
+                var _options = new ProductOptions();
+                foreach (DataRow _row in _dataTable.Rows)
+                {
+                    var _value = new ProductListOption { Id = _row.GetInt("Id"), Name = _row.GetText("Name"), IsActive = _row.GetBool("IsActive") };
+                    (_row.GetText("MasterType") == "SolutionArea" ? _options.SolutionAreas : _options.Distributors).Add(_value);
+                }
+                return (_options, _functionReturn);
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+            }
+        }
+
         public async Task<(ProductDto product, IFunctionReturn functionReturn)> CreateProductAsync(HttpProductPostParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
         {
             #region Local Variables
@@ -222,7 +295,8 @@ namespace SageAdminApi.AppFunctions
                 (_functionReturn, _id) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.ProductCreate, new[]
                 {
                     P("@CategoryId", _params.CategoryId), P("@Code", _params.Code.Trim()), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description)),
-                    P("@SortOrder", _params.SortOrder), P("@ActorUserId", _actorUserId)
+                    P("@SortOrder", _params.SortOrder), P("@ActorUserId", _actorUserId), P("@UnitName", UnitName(_params.UnitName)),
+                    P("@SolutionAreaId", ListValueId(_params.SolutionAreaId)), P("@DistributorId", ListValueId(_params.DistributorId))
                 }, _methodName, null, _ct);
                 if (!_functionReturn.Status) return (null, _functionReturn);
 
@@ -254,7 +328,8 @@ namespace SageAdminApi.AppFunctions
                 (_functionReturn, _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.ProductUpdate, new[]
                 {
                     P("@Id", _id), P("@CategoryId", _params.CategoryId), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description)),
-                    P("@SortOrder", _params.SortOrder), P("@IsActive", _params.IsActive), P("@ActorUserId", _actorUserId)
+                    P("@SortOrder", _params.SortOrder), P("@IsActive", _params.IsActive), P("@ActorUserId", _actorUserId), P("@UnitName", UnitName(_params.UnitName)),
+                    P("@SolutionAreaId", ListValueId(_params.SolutionAreaId)), P("@DistributorId", ListValueId(_params.DistributorId))
                 }, _methodName, null, _ct);
                 if (!_functionReturn.Status) return (null, _functionReturn);
 
@@ -288,6 +363,9 @@ namespace SageAdminApi.AppFunctions
                     P("@ProductId", _productId), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description)), P("@DurationUnit", _params.DurationUnit),
                     P("@IncludedItemTitle", Clean(_params.IncludedItemTitle)), P("@IncludedItemDescription", Clean(_params.IncludedItemDescription)),
                     P("@IncludedItemQuantity", _params.IncludedItemQuantity),
+                    P("@IncludedUnits", _params.IncludedUnits), P("@ExtraUnitPrice", _params.IncludedUnits.HasValue ? _params.ExtraUnitPrice : null),
+                    P("@ExtraUnitCost", _params.IncludedUnits.HasValue ? _params.ExtraUnitCost : null),
+                    P("@PriceType", string.IsNullOrWhiteSpace(_params.PriceType) ? null : _params.PriceType.Trim()),
                     P("@DurationCount", _params.DurationCount), Money("@Price", _params.Price.Value), Money("@Cost", _params.Cost.Value), P("@SortOrder", _params.SortOrder), P("@ActorUserId", _actorUserId)
                 }, _methodName, null, _ct);
                 if (!_functionReturn.Status) return (null, _functionReturn);
@@ -323,6 +401,9 @@ namespace SageAdminApi.AppFunctions
                     P("@Id", _id), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description)), P("@DurationUnit", _params.DurationUnit),
                     P("@IncludedItemTitle", Clean(_params.IncludedItemTitle)), P("@IncludedItemDescription", Clean(_params.IncludedItemDescription)),
                     P("@IncludedItemQuantity", _params.IncludedItemQuantity),
+                    P("@IncludedUnits", _params.IncludedUnits), P("@ExtraUnitPrice", _params.IncludedUnits.HasValue ? _params.ExtraUnitPrice : null),
+                    P("@ExtraUnitCost", _params.IncludedUnits.HasValue ? _params.ExtraUnitCost : null),
+                    P("@PriceType", string.IsNullOrWhiteSpace(_params.PriceType) ? null : _params.PriceType.Trim()),
                     P("@DurationCount", _params.DurationCount), Money("@Price", _params.Price.Value), Money("@Cost", _params.Cost.Value),
                     P("@SortOrder", _params.SortOrder), P("@IsActive", _params.IsActive), P("@ActorUserId", _actorUserId)
                 }, _methodName, null, _ct);

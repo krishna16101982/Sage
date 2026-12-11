@@ -26,6 +26,7 @@ using SageAdminApi.AppFunctions.Interfaces;
 using SageAdminApi.Globals;
 using SageCommonLib.AppFunctions;
 using SageCommonLib.AppFunctions.Interfaces;
+using SageCommonLib.CompanyApi;
 using SageCommonLib.Email;
 using SageCommonLib.Globals;
 using SageCommonLib.Models;
@@ -218,6 +219,7 @@ namespace SageAdminApi
             services.AddScoped<IPermissionFunctions, PermissionFunctions>();
             services.AddScoped<IGroupFunctions, GroupFunctions>();
             services.AddScoped<IProductFunctions, ProductFunctions>();
+            services.AddScoped<IProductModuleFunctions, ProductModuleFunctions>();
             services.AddScoped<ISalesUserFunctions, SalesUserFunctions>();
             services.AddScoped<IAdminUserFunctions, AdminUserFunctions>();
             services.AddScoped<ICustomerFunctions, CustomerFunctions>();
@@ -226,9 +228,12 @@ namespace SageAdminApi
             services.AddScoped<ISalesUserHistoryFunctions, SalesUserHistoryFunctions>();
             services.AddScoped<IAuditLogFunctions, AuditLogFunctions>();
             services.AddScoped<ISettingFunctions, SettingFunctions>();
+            // The i2k2 company API (search / add companies): "CompanyApi" settings; each API's page and tokens in companyapi-endpoints.json.
+            services.AddSageCompanyApi(Configuration);
             services.AddScoped<IMasterValueFunctions, MasterValueFunctions>();
             services.AddScoped<ILeadListFunctions, LeadListFunctions>();
             services.AddScoped<ILeadSummaryFunctions, LeadSummaryFunctions>();
+            services.AddScoped<IAdminLeadFunctions, AdminLeadFunctions>();
         }
 
         /// <summary>

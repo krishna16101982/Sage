@@ -8,6 +8,9 @@
   --series-4: #e34948; /* Lost */
   --series-5: #6250d6; /* Hold */
   --series-6: #1baf7a; /* Disqualified */
+  --series-7: #0891b2; /* Demo */
+  --series-8: #c026d3; /* POC */
+  --series-9: #ea580c; /* Proposal */
   --bar: #2a78d6;
   --grid: var(--color-border);
   display: block;
@@ -19,6 +22,9 @@
   --series-4: #e66767;
   --series-5: #9085e9;
   --series-6: #0ca30c;
+  --series-7: #22b8d6;
+  --series-8: #d660e6;
+  --series-9: #f57f3d;
   --bar: #3987e5;
 }
 
@@ -46,6 +52,9 @@
 .s-4 { fill: var(--series-4); background: var(--series-4); }
 .s-5 { fill: var(--series-5); background: var(--series-5); }
 .s-6 { fill: var(--series-6); background: var(--series-6); }
+.s-7 { fill: var(--series-7); background: var(--series-7); }
+.s-8 { fill: var(--series-8); background: var(--series-8); }
+.s-9 { fill: var(--series-9); background: var(--series-9); }
 
 /* Sources: horizontal bars, one series, value at the end of each bar. */
 .hbars { display: grid; grid-template-columns: max-content 1fr; gap: 0.45rem 0.75rem; align-items: center; font-size: 0.8125rem; }

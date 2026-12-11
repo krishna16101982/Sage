@@ -68,6 +68,7 @@ namespace SageUserApi.AppFunctions
                 CategoryName = _row.GetText("CategoryName"),
                 ProductName = _row.GetText("ProductName"),
                 PlanName = _row.GetText("PlanName"),
+                ModuleName = _row.Table.Columns.Contains("ModuleName") ? _row.GetText("ModuleName") : null,
                 SellerId = _row.GetGuid("SellerPublicId"),
                 SellerName = _row.GetText("SellerName"),
                 Quantity = _row.GetInt("Quantity"),
@@ -97,7 +98,11 @@ namespace SageUserApi.AppFunctions
                 FreeMonths = _row.GetInt("FreeMonths"),
                 TotalAmount = _row.GetDecimal("TotalAmount"),
                 LeadNumber = _row.GetText("LeadNumber"),
-                LeadId = _row.GetNullableGuid("LeadPublicId")
+                LeadId = _row.GetNullableGuid("LeadPublicId"),
+                QuoteStatus = _row.GetText("QuoteStatus"),
+                QuoteNumber = _row.GetText("QuoteNumber"),
+                QuoteDecidedAtUtc = _row.GetNullableUtc("QuoteDecidedAtUtc"),
+                QuoteDecidedByName = _row.GetText("QuoteDecidedByName")
             };
         }
 
@@ -107,7 +112,7 @@ namespace SageUserApi.AppFunctions
             // Same column names as dbo.usp_Sale_GetPaged, so MapSale reads both.
             StringBuilder _sqlQuery = new StringBuilder();
             _sqlQuery.Append(" SELECT s.PublicId, s.SaleNumber, cu.PublicId AS CustomerPublicId, cu.Name AS CustomerName, c.Name AS CategoryName, ");
-            _sqlQuery.Append("        p.Name AS ProductName, pl.Name AS PlanName, ");
+            _sqlQuery.Append("        p.Name AS ProductName, pl.Name AS PlanName, pmod.Name AS ModuleName, ");
             _sqlQuery.Append("        su.PublicId AS SellerPublicId, CONCAT(su.FirstName, N' ', su.LastName) AS SellerName, ");
             _sqlQuery.Append("        s.Quantity, s.UnitPrice, s.UnitCost, s.ListAmount, s.SaleAmount, s.DiscountAmount, s.CostAmount, ");
             _sqlQuery.Append("        s.DurationUnit, s.DurationCount, s.StartDate, s.RenewalDate, s.Status, s.Notes, s.CreatedAtUtc, s.CancelledAtUtc, ");
@@ -118,14 +123,19 @@ namespace SageUserApi.AppFunctions
             _sqlQuery.Append("        s.TrackingStatusId, ");
             _sqlQuery.Append("        CASE WHEN s.BillingFrequencyId IS NULL THEN NULL WHEN s.Status = 'Cancelled' THEN 'CANCELLED' ELSE ts.Code END AS TrackingCode, ");
             _sqlQuery.Append("        CASE WHEN s.BillingFrequencyId IS NULL THEN NULL WHEN s.Status = 'Cancelled' THEN N'Cancelled' ELSE ts.Name END AS TrackingName, ");
-            _sqlQuery.Append("        s.FreeMonths, s.TotalAmount, ld.LeadNumber, ld.PublicId AS LeadPublicId ");
+            _sqlQuery.Append("        s.FreeMonths, s.TotalAmount, ld.LeadNumber, ld.PublicId AS LeadPublicId, ");
+            _sqlQuery.Append("        s.QuoteStatus, s.QuoteNumber, s.QuoteDecidedAtUtc, CASE WHEN qd.Id IS NULL THEN NULL ELSE CONCAT(qd.FirstName, N' ', qd.LastName) END AS QuoteDecidedByName ");
             _sqlQuery.Append(" FROM dbo.Sales s ");
             _sqlQuery.Append(" LEFT JOIN dbo.OrderTrackingStatuses ts ON ts.Id = s.TrackingStatusId ");
-            _sqlQuery.Append(" OUTER APPLY (SELECT TOP 1 l.LeadNumber, l.PublicId FROM dbo.Leads l WHERE l.SaleId = s.Id) ld ");
+            // The lead it was made from: the lead whose order it is, or the lead of the quotation (DDL 056).
+            _sqlQuery.Append(" OUTER APPLY (SELECT TOP 1 l.LeadNumber, l.PublicId FROM dbo.Leads l WHERE l.SaleId = s.Id OR l.Id = s.QuoteLeadId ");
+            _sqlQuery.Append("              ORDER BY CASE WHEN l.SaleId = s.Id THEN 0 ELSE 1 END) ld ");
+            _sqlQuery.Append(" LEFT JOIN dbo.SalesUsers qd ON qd.Id = s.QuoteDecidedBySalesUserId ");
             _sqlQuery.Append(" JOIN dbo.Customers cu ON cu.Id = s.CustomerId ");
             _sqlQuery.Append(" JOIN dbo.ProductCategories c ON c.Id = s.CategoryId ");
             _sqlQuery.Append(" JOIN dbo.Products p ON p.Id = s.ProductId ");
             _sqlQuery.Append(" JOIN dbo.ProductPlans pl ON pl.Id = s.PlanId ");
+            _sqlQuery.Append(" LEFT JOIN dbo.ProductModules pmod ON pmod.Id = s.ModuleId ");
             _sqlQuery.Append(" JOIN dbo.SalesUsers su ON su.Id = s.SalesUserId ");
             _sqlQuery.Append(" LEFT JOIN dbo.SalesUsers cb ON cb.Id = s.CancelledBySalesUserId ");
             _sqlQuery.Append(" WHERE s.PublicId = @id AND (s.SalesUserId = @u OR s.ManagerId = @u) ");
@@ -240,6 +250,8 @@ namespace SageUserApi.AppFunctions
                     P("@SellerPublicId", _team ? _filter.SellerId : null), P("@Search", _search), P("@Status", _status),
                     Date("@SoldFrom", _filter.SoldFrom), Date("@SoldTo", _filter.SoldTo),
                     P("@SortBy", _paging.SortBy), P("@SortDirection", _paging.SortDirection), P("@Offset", _paging.Offset), P("@PageSize", _paging.PageSize),
+                    P("@Quotes", _filter.Quotes),
+                    P("@QuoteStatus", _filter.Quotes && (_filter.QuoteStatus == "Pending" || _filter.QuoteStatus == "Approved" || _filter.QuoteStatus == "Rejected") ? _filter.QuoteStatus : null),
                     _totalCount, _totalSale, _totalMargin
                 }, _methodName, _ct);
                 if (!_functionReturn.Status) return (null, _functionReturn);

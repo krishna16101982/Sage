@@ -219,6 +219,8 @@
   .dialog-title { font-size: 1.125rem; font-weight: 600; }
   .text-muted { color: var(--color-text-muted); }
   .hint { font-size: 0.75rem; color: var(--color-text-muted); }   /* small help text under fields, notes */
+  .field.field-invalid { border-color: var(--color-danger); box-shadow: 0 0 0 1px var(--color-danger); }   /* a box filled in wrongly */
+  .field-error { font-size: 0.75rem; font-weight: 400; color: var(--color-danger); }   /* what is wrong, under the box */
   .text-danger { color: var(--color-danger); }
   .code { font-family: var(--font-code); font-size: 0.8125rem; }   /* codes and usernames */
   .amount { text-align: right; font-variant-numeric: tabular-nums; }
@@ -578,10 +580,20 @@
      Order form: numbered sections on the left, order summary and actions on the right (sticky)
      ================================================================================================= */
   .order-layout { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 1.25rem; align-items: start; }
-  .order-aside { position: sticky; top: 4.75rem; display: flex; flex-direction: column; gap: 0.75rem; }
+  /* Sticky, and scrolls on its own when taller than the window (so Tracking's Update is always reachable). */
+  .order-aside { position: sticky; top: calc(var(--header-height) + 3.75rem); display: flex; flex-direction: column; gap: 0.75rem;
+                 max-height: calc(100vh - var(--header-height) - 4.5rem); overflow-y: auto; overscroll-behavior: contain; padding: 0.25rem; margin: -0.25rem; }
+  /* Cancel at the top right of the order form, pinned below the header while the page scrolls (the sticky summary
+     starts just under it). */
+  /* Tracking box: Quotation status radios (Pending / Approve / Reject). */
+  .qd-choices { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; font-weight: 400; }
+  .qd-choice { display: inline-flex; align-items: center; gap: 0.375rem; cursor: pointer; }
+  .qd-off { opacity: 0.5; cursor: not-allowed; }
+  .order-cancel { position: fixed; top: calc(var(--header-height) + 1rem); right: 1.5rem; z-index: 25;
+                  box-shadow: 0 2px 8px rgb(0 0 0 / 0.12); }
   @media (max-width: 1100px) {
     .order-layout { grid-template-columns: 1fr; }
-    .order-aside { position: static; }
+    .order-aside { position: static; max-height: none; overflow: visible; }
   }
   .step-head { display: flex; align-items: flex-start; gap: 0.625rem; }
   .step-head .hint { margin: 0.125rem 0 0; }
@@ -600,13 +612,15 @@
   .wording-field { display: flex; flex-direction: column; gap: 0.375rem; }
   .wording-label { display: flex; align-items: center; gap: 0.375rem; font-size: 0.75rem; }
   .wording-changed { color: var(--color-warning-text); font-size: 0.6875rem; }
-  .draft-files { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
-  .draft-files .draft-wide { grid-column: 1 / -1; }
+  /* Download PDF, Download Word and Preview PDF on one line under Save. */
+  .draft-files { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.375rem; }
+  .draft-files .btn { padding-inline: 0.25rem; font-size: 0.75rem; line-height: 1.2; }
   @media (max-width: 900px) { .wording-grid { grid-template-columns: 1fr; } }
   .form-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.875rem; }
   .form-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.875rem; }
   .form-grid-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.875rem; }
-  @media (max-width: 1280px) { .form-grid-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-  @media (max-width: 900px) { .form-grid-3, .form-grid-4, .form-grid-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 640px) { .form-grid-3, .form-grid-4, .form-grid-5 { grid-template-columns: 1fr; } }
+  .form-grid-6 { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.875rem; }
+  @media (max-width: 1280px) { .form-grid-5, .form-grid-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 900px) { .form-grid-3, .form-grid-4, .form-grid-5, .form-grid-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 640px) { .form-grid-3, .form-grid-4, .form-grid-5, .form-grid-6 { grid-template-columns: 1fr; } }
 }

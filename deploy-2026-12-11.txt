@@ -1,0 +1,168 @@
+#####################################################################################################################
+#  Sage deploy 2026-12-11
+#  - company page details, i2k2 companies, company names up to 255, company detail history          (12-03 .. 12-10)
+#  - lead details page, lead visibility, lead product categories, Upsell / Cross-sell sources        (12-03 .. 12-10)
+#  - order form: POC, Sale Price + OTC, Paid months list, Cyber Security products                    (12-07 .. 12-10)
+#  - QUOTATIONS: every order form is a quotation until it is approved; tracking log; leads locked    (12-10)
+#  - Admin Panel: lead quotation column, sale page "Updates" log
+#  Run the commands yourself in PowerShell, one block at a time, top to bottom.
+#####################################################################################################################
+
+ READ FIRST - what the Quotations release does to the server's data (DDL 057, runs once):
+   Every ACTIVE order saved with the order form becomes a PENDING QUOTATION:
+     - its S-number becomes a QT-number (the old S-number is kept in its "Updates" log),
+     - it leaves Order forms and the Admin Sales list / totals until someone approves it (only once its tracking is Signed),
+     - its lead goes back to Proposal (Won again when the quotation is approved).
+   Cancelled orders, orders with a cancellation request waiting, and sales from the simple Add sale page are not touched.
+   The backup in B2 is the way back.
+
+ The last deploy notes are from 2026-11-30, so this sends every release script from 2026-12-03 on.
+ If some of them were already run on the server, that is fine: every one of them is safe to run twice.
+
+
+=====================================================================================================================
+ PART A - ON YOUR PC
+=====================================================================================================================
+
+# ---- A1. Local database first (try it locally before the server) ----
+cd D:\Project\Sage\sage-admin\backend\database\Scripts
+
+.\Deploy-Database.ps1 -Server 'localhost\SQLEXPRESS' -Database SageAdmin_Dev
+
+
+# ---- A2. Commit and push (optional, but then the server matches git) ----
+cd D:\Project\Sage
+
+git add -A -- . ':!sage.bak' ':!**/PublishProfiles/**'
+
+git status --short
+#   Check: sage.bak, .env, PublishProfiles, appsettings.Local.json and companyapi-endpoints.json must NOT be in the list.
+
+git commit -m "Quotations (approve to order, tracking log, leads locked), company details, i2k2 companies, lead details, Admin quotation views" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+
+git push
+
+
+# ---- A3. Build and publish the 4 projects into one deploy folder ----
+#   Close Visual Studio and other big apps first: the panel builds need memory.
+$release = '2026-12-11'
+
+$deploy  = "D:\SageDeploy\$release"
+
+if (Test-Path $deploy) { Remove-Item $deploy -Recurse -Force }
+
+New-Item -ItemType Directory -Force "$deploy\Database\Releases" | Out-Null
+
+# Admin API
+dotnet publish D:\Project\Sage\sage-admin\backend\src\SageAdminApi.csproj -c Release -o "$deploy\AdminAPI"
+
+# User API
+dotnet publish D:\Project\Sage\sage-user\backend\src\SageUserApi.csproj -c Release -o "$deploy\UserAPI"
+
+# Admin Panel (production build = adminapi.new.ocpwebserver.com)
+cd D:\Project\Sage\sage-admin\frontend-angular
+
+npm run build
+
+Copy-Item -Recurse dist\sage-admin-angular\browser "$deploy\AdminPanel"
+
+# User Panel (production build = userapi.new.ocpwebserver.com)
+cd D:\Project\Sage\sage-user\frontend
+
+npm run build
+
+Copy-Item -Recurse dist\sage-user-angular\browser "$deploy\UserPanel"
+
+# Database: every release script from 2026-12-03 on
+Get-ChildItem D:\Project\Sage\sage-admin\backend\database\Releases\2026-12-*.sql | Copy-Item -Destination "$deploy\Database\Releases"
+
+Get-ChildItem "$deploy\Database\Releases" | Select-Object Name
+#   Expected 14 files: 2026-12-03_Company_Details ... 2026-12-10_SalesUser_I2k2UserId (2026-12-10_Quotations among them).
+
+# Check: 5 folders - AdminAPI, UserAPI, AdminPanel, UserPanel, Database
+Get-ChildItem $deploy
+
+# One zip to copy to the server (Remote Desktop: copy the zip, paste it on the server in D:\SageDeploy)
+Compress-Archive -Path "$deploy\*" -DestinationPath "D:\SageDeploy\sage-$release.zip" -Force
+
+
+=====================================================================================================================
+ PART B - ON THE SERVER (SR-52334-VM01), PowerShell "Run as administrator"
+=====================================================================================================================
+
+# ---- B1. Unpack ----
+$release = '2026-12-11'
+
+$deploy  = "D:\SageDeploy\$release"
+
+Expand-Archive -Path "D:\SageDeploy\sage-$release.zip" -DestinationPath $deploy -Force
+
+Get-ChildItem $deploy -Recurse | Unblock-File
+
+
+# ---- B2. Back up the database (goes to SQL Server's backup folder) ----
+sqlcmd -S '.\SQLEXPRESS' -E -C -Q "BACKUP DATABASE SageAdmin_Dev TO DISK = N'SageAdmin_Dev_$release.bak' WITH INIT, COPY_ONLY"
+#   Must end with "BACKUP DATABASE successfully processed". STOP here if it does not.
+
+
+# ---- B3. Stop IIS (the API files are locked while they run; no one can save an order while the database changes) ----
+iisreset /stop
+
+
+# ---- B4. SQL release scripts, oldest first; stops at the first error ----
+Get-ChildItem "$deploy\Database\Releases\*.sql" | Sort-Object Name | ForEach-Object {
+    Write-Host "== $($_.Name)"
+    sqlcmd -S '.\SQLEXPRESS' -E -d SageAdmin_Dev -C -b -I -i $_.FullName
+    if ($LASTEXITCODE -ne 0) { throw "SQL script failed: $($_.Name) - fix it, or restore the backup, before going on." }
+}
+#   Each script ends with a "Release ... applied." line. 2026-12-10_Quotations also lists the 9 lead statuses
+#   (Open ... Demo, POC, Proposal).
+
+# What the Quotations release converted (old orders that are now Pending quotations):
+sqlcmd -S '.\SQLEXPRESS' -E -d SageAdmin_Dev -C -Q "SET NOCOUNT ON; SELECT QuoteStatus, COUNT(*) AS Sales FROM dbo.Sales GROUP BY QuoteStatus"
+
+
+# ---- B5. Copy the 4 apps (the server's own settings files are kept) ----
+robocopy "$deploy\AdminAPI"   D:\Sage\AdminAPI\backend    /E /XF web.config appsettings.Local.json companyapi-endpoints.json
+
+robocopy "$deploy\UserAPI"    D:\Sage\UserAPI\backend     /E /XF web.config appsettings.Local.json companyapi-endpoints.json
+
+robocopy "$deploy\AdminPanel" D:\Sage\AdminPanel\frontend /E /XF app-settings.json
+
+robocopy "$deploy\UserPanel"  D:\Sage\UserPanel\frontend  /E /XF app-settings.json
+#   robocopy exit codes 0-7 are OK; 8 or more = something was not copied (look at the lines marked ERROR).
+
+
+# ---- B6. i2k2 company API settings on the User API (ONLY if not done in an earlier deploy) ----
+# The User API needs two things the publish does not carry (they hold secrets):
+#   - companyapi-endpoints.json next to SageUserApi.dll (copy your PC's file
+#     D:\Project\Sage\sage-user\backend\src\companyapi-endpoints.json by hand),
+#   - "CompanyApi": { "Username": ..., "Password": ... } in D:\Sage\UserAPI\backend\appsettings.Local.json.
+# Check they are there (prints True / the matching line, not the values):
+Test-Path D:\Sage\UserAPI\backend\companyapi-endpoints.json
+
+Select-String -Path D:\Sage\UserAPI\backend\appsettings.Local.json -Pattern '"CompanyApi"' | Select-Object LineNumber
+
+
+# ---- B7. Start IIS ----
+iisreset /start
+
+
+=====================================================================================================================
+ PART C - CHECK
+=====================================================================================================================
+ 1. An API answers: http://adminapi.new.ocpwebserver.com/api/admin/auth/me -> 401 JSON = running
+                    http://userapi.new.ocpwebserver.com  (same idea)
+                    500.30 = did not start: Event Viewer > Windows Logs > Application, fix, then iisreset.
+ 2. User Panel (http://userpanel.new.ocpwebserver.com):
+    - Quotations: the old orders are there as QT-... Pending; Order forms is empty until one is approved.
+    - Change a quotation's Tracking status -> its "View all updates" shows "Tracking status: Draft -> Sent to DocuSign".
+    - Set it to Signed -> Approve -> it gets an S-number, shows in Order forms, and its lead is Won.
+    - A lead with a quotation: Save hidden, fields locked; a Won lead keeps its status.
+ 3. Admin Panel (http://adminpanel.new.ocpwebserver.com):
+    - Sales > Leads: the Order column shows QT-... with "Quotation pending".
+    - A sale's page: "From quotation QT-..." and the Updates table at the bottom.
+
+ Undo the database: SSMS > Databases > SageAdmin_Dev > Tasks > Restore > SageAdmin_Dev_2026-12-11.bak
+                    (stop IIS first, and deploy the previous apps too: the new apps need the new database)
+ Undo the apps:     deploy the previous D:\SageDeploy\<previous release> folder the same way (PART B step B5).

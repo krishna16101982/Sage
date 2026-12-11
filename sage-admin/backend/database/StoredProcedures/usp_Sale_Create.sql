@@ -3,6 +3,7 @@
 -- The caller gives EITHER @SaleAmount OR @DiscountAmount (amounts in INR); the other is calculated.
 -- Duration defaults to the plan's; RenewalDate defaults to StartDate + duration and may be overridden (must be after StartDate).
 -- The discount may not exceed Settings Sales.MaxDiscountPercent; the sale number starts with Sales.SaleNumberPrefix.
+-- @AsQuotation = 1 (DDL 056): numbered QT-yyyy-nnnnnn from dbo.QuoteNumberSequence instead (the order number comes on approval).
 -- Raises 50404 (customer / plan not found) or 50400 (anything not allowed). Returns the new sale's PublicId.
 CREATE OR ALTER PROCEDURE dbo.usp_Sale_Create
     @SalesUserId       BIGINT,
@@ -15,7 +16,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_Sale_Create
     @DurationCount     INT            = NULL,
     @StartDate         DATE,
     @RenewalDate       DATE           = NULL,
-    @Notes             NVARCHAR(1000) = NULL
+    @Notes             NVARCHAR(1000) = NULL,
+    @AsQuotation       BIT            = 0
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -103,11 +105,20 @@ BEGIN
     IF @renewal <= @StartDate
         THROW 50400, 'Renewal date must be after the start date', 1;
 
-    DECLARE @n BIGINT = NEXT VALUE FOR dbo.SaleNumberSequence;
+    DECLARE @n BIGINT, @prefix VARCHAR(5);
+    IF @AsQuotation = 1
+    BEGIN
+        SET @n = NEXT VALUE FOR dbo.QuoteNumberSequence;
+        SET @prefix = 'QT';
+    END
+    ELSE
+    BEGIN
+        SET @n = NEXT VALUE FOR dbo.SaleNumberSequence;
+        -- Prefix from Admin Panel > Settings (1-5 capital letters); 'S' when missing or invalid.
+        SET @prefix = (SELECT CAST(SettingValue AS VARCHAR(5)) FROM dbo.Settings WHERE SettingKey = 'Sales.SaleNumberPrefix');
+        IF @prefix IS NULL OR @prefix = '' OR @prefix LIKE '%[^A-Z]%' COLLATE Latin1_General_CS_AS OR @prefix = 'QT' SET @prefix = 'S';
+    END
     DECLARE @digits VARCHAR(20) = CAST(@n AS VARCHAR(20));
-    -- Prefix from Admin Panel > Settings (1-5 capital letters); 'S' when missing or invalid.
-    DECLARE @prefix VARCHAR(5) = (SELECT CAST(SettingValue AS VARCHAR(5)) FROM dbo.Settings WHERE SettingKey = 'Sales.SaleNumberPrefix');
-    IF @prefix IS NULL OR @prefix = '' OR @prefix LIKE '%[^A-Z]%' COLLATE Latin1_General_CS_AS SET @prefix = 'S';
     DECLARE @saleNumber VARCHAR(20) = CONCAT(@prefix, '-', YEAR(SYSUTCDATETIME()), '-', CASE WHEN LEN(@digits) < 6 THEN RIGHT('000000' + @digits, 6) ELSE @digits END);
     DECLARE @publicId UNIQUEIDENTIFIER = NEWID();
 

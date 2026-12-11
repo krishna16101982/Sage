@@ -1,8 +1,11 @@
+import type { CompanyDetails, CompanyDetailsNames } from './company-details.interface';
+
 /** Mirrors the Admin API CustomerDto. Customers are shared with the User Panel (sales users add them there too). */
-export interface Customer {
+export interface Customer extends CompanyDetails, CompanyDetailsNames {
   id: string;
   name: string;
   contactPerson: string | null;
+  contactDesignation: string | null;
   email: string | null;
   phone: string | null;
   gstin: string | null;
@@ -17,9 +20,11 @@ export interface Customer {
   saleCount: number;
 }
 
-export interface CustomerInput {
+/** The company page's extra fields are optional here: the older quick add sends none of them. */
+export interface CustomerInput extends Partial<CompanyDetails> {
   name: string;
   contactPerson?: string;
+  contactDesignation?: string;
   email?: string;
   phone?: string;
   gstin?: string;

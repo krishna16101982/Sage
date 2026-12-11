@@ -42,6 +42,7 @@ table { border-collapse: collapse; }
 .max-w-sm { max-width: 24rem; }
 .max-w-lg { max-width: 36rem; }   /* Add/Edit pages */
 .max-w-3xl { max-width: 48rem; }  /* sale page, sale details */
+.max-w-5xl { max-width: 64rem; }  /* company add / edit */
 .mt-1 { margin-top: 0.25rem; }
 .mt-2 { margin-top: 0.5rem; }
 .ml-5 { margin-left: 1.25rem; }

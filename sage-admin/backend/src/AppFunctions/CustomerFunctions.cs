@@ -34,8 +34,9 @@ namespace SageAdminApi.AppFunctions
 
         internal static class Messages
         {
-            public const string NameRequired = "Company name is required (up to 200 characters).";
-            public const string ContactPersonTooLong = "Contact person must be 150 characters or fewer.";
+            public const string NameRequired = "Company name is required (up to 255 characters).";
+            public const string ContactPersonTooLong = "Contact name must be 50 characters or fewer.";
+            public const string ContactDesignationTooLong = "Designation must be 100 characters or fewer.";
             public const string InvalidEmail = "Enter a valid email address.";
             public const string InvalidPhone = "Enter a 10-digit phone number (digits only, +91 optional).";
             public const string InvalidGstin = "Enter a valid 15-character GSTIN (e.g. 27AAPFU0939F1ZV).";
@@ -60,36 +61,35 @@ namespace SageAdminApi.AppFunctions
 
         #region Helpers
 
-        /// <summary>One customer row (from GetRowAsync or dbo.usp_Customer_GetPaged; both use these column names).</summary>
-        private static CustomerDto MapCustomer(DataRow _row) => new CustomerDto
+        /// <summary>One customer row (dbo.vw_CustomerDetails: GetRowAsync and dbo.usp_Customer_GetPaged).</summary>
+        private static CustomerDto MapCustomer(DataRow _row)
         {
-            Id = _row.GetGuid("PublicId"),
-            Name = _row.GetText("Name"),
-            ContactPerson = _row.GetText("ContactPerson"),
-            Email = _row.GetText("Email"),
-            Phone = _row.GetText("Phone"),
-            Gstin = _row.GetText("GSTIN"),
-            Address = _row.GetText("Address"),
-            City = _row.GetText("City"),
-            State = _row.GetText("State"),
-            Country = _row.GetText("Country"),
-            CreatedAtUtc = _row.GetUtc("CreatedAtUtc"),
-            CreatedByName = _row.GetText("CreatedByName"),
-            SaleCount = _row.GetInt("SaleCount")
-        };
+            var _customer = new CustomerDto
+            {
+                Id = _row.GetGuid("PublicId"),
+                Name = _row.GetText("Name"),
+                ContactPerson = _row.GetText("ContactPerson"),
+                ContactDesignation = _row.GetText("ContactDesignation"),
+                Email = _row.GetText("Email"),
+                Phone = _row.GetText("Phone"),
+                Gstin = _row.GetText("GSTIN"),
+                Address = _row.GetText("Address"),
+                City = _row.GetText("City"),
+                State = _row.GetText("State"),
+                Country = _row.GetText("Country"),
+                CreatedAtUtc = _row.GetUtc("CreatedAtUtc"),
+                CreatedByName = _row.GetText("CreatedByName"),
+                SaleCount = _row.GetInt("SaleCount")
+            };
+            CompanyDetails.Map(_row, _customer);
+            return _customer;
+        }
 
         /// <summary>One active customer by PublicId, or null.</summary>
         private async Task<CustomerDto> GetRowAsync(Guid _id, CancellationToken _ct)
         {
             StringBuilder _sqlQuery = new StringBuilder();
-            _sqlQuery.Append(" SELECT c.PublicId, c.Name, c.ContactPerson, c.Email, c.Phone, c.GSTIN, c.Address, c.City, c.State, c.Country, c.CreatedAtUtc, ");
-            _sqlQuery.Append("        CASE WHEN u.Id IS NOT NULL THEN CONCAT(u.FirstName, N' ', u.LastName) ");
-            _sqlQuery.Append("             WHEN a.Id IS NOT NULL THEN CONCAT(a.FirstName, N' ', a.LastName, N' (Admin)') END AS CreatedByName, ");
-            _sqlQuery.Append("        (SELECT COUNT(*) FROM dbo.Sales s WHERE s.CustomerId = c.Id AND s.Status = 'Active') AS SaleCount ");
-            _sqlQuery.Append(" FROM dbo.Customers c ");
-            _sqlQuery.Append(" LEFT JOIN dbo.SalesUsers u ON u.Id = c.CreatedBySalesUserId ");
-            _sqlQuery.Append(" LEFT JOIN dbo.AdminUsers a ON a.Id = c.CreatedByAdminUserId ");
-            _sqlQuery.Append(" WHERE c.PublicId = @id AND c.IsActive = 1 ");
+            _sqlQuery.Append(" SELECT c.* FROM dbo.vw_CustomerDetails c WHERE c.PublicId = @id AND c.IsActive = 1 ");
 
             (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
                 _sqlQuery.ToString(), new[] { P("@id", _id) }, "F:Customer:GetRow", _ct);
@@ -98,7 +98,7 @@ namespace SageAdminApi.AppFunctions
             return _row == null ? null : MapCustomer(_row);
         }
 
-        private static object Snapshot(CustomerDto c) => c == null ? null : new { c.Name, c.ContactPerson, c.Email, c.Phone, c.Gstin, c.Address, c.City, c.State, c.Country };
+        private static object Snapshot(CustomerDto c) => c == null ? null : new { c.Name, c.ContactPerson, c.ContactDesignation, c.Email, c.Phone, c.Gstin, c.Address, c.City, c.State, c.Country, Details = CompanyDetails.Snapshot(c) };
 
         /// <summary>Validates and normalises the input; returns the procedure parameters (without the actor) or the errors.</summary>
         private static (List<SqlParameter> parameters, List<string> errors) Prepare(HttpCustomerPostParams p)
@@ -110,8 +110,9 @@ namespace SageAdminApi.AppFunctions
             string _gstin = p.Gstin.NullIfWhiteSpace()?.ToUpperInvariant();
 
             var _errors = new List<string>();
-            if (string.IsNullOrEmpty(_name) || _name.Length > 200) _errors.Add(Messages.NameRequired);
-            if ((p.ContactPerson?.Trim().Length ?? 0) > 150) _errors.Add(Messages.ContactPersonTooLong);
+            if (string.IsNullOrEmpty(_name) || _name.Length > 255) _errors.Add(Messages.NameRequired);
+            if ((p.ContactPerson?.Trim().Length ?? 0) > 50) _errors.Add(Messages.ContactPersonTooLong);
+            if ((p.ContactDesignation?.Trim().Length ?? 0) > 100) _errors.Add(Messages.ContactDesignationTooLong);
             if (_email != null && !ValidationFunctions.IsValidEmail(_email)) _errors.Add(Messages.InvalidEmail);
             if (_phone != null && !ValidationFunctions.IsValidPhone(_phone)) _errors.Add(Messages.InvalidPhone);
             if (_gstin != null && !GstinRegex().IsMatch(_gstin)) _errors.Add(Messages.InvalidGstin);
@@ -120,9 +121,10 @@ namespace SageAdminApi.AppFunctions
 
             var _parameters = new List<SqlParameter>
             {
-                P("@Name", _name), P("@ContactPerson", Clean(p.ContactPerson)), P("@Email", _email), P("@Phone", _phone), P("@GSTIN", _gstin),
+                P("@Name", _name), P("@ContactPerson", Clean(p.ContactPerson)), P("@ContactDesignation", Clean(p.ContactDesignation)), P("@Email", _email), P("@Phone", _phone), P("@GSTIN", _gstin),
                 P("@Address", Clean(p.Address)), P("@City", Clean(p.City)), P("@State", Clean(p.State)), P("@Country", Clean(p.Country) ?? "India")
             };
+            _parameters.AddRange(CompanyDetails.Prepare(p, Clean(p.Country), _errors));
             return (_parameters, _errors);
         }
 
@@ -156,6 +158,20 @@ namespace SageAdminApi.AppFunctions
                     PageSize = _paging.PageSize,
                     TotalCount = OutInt(_totalCount)
                 }, _functionReturn);
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+            }
+        }
+
+        public async Task<(CompanyOptions options, IFunctionReturn functionReturn)> GetOptionsAsync(CancellationToken _ct = default)
+        {
+            string _methodName = "F:Customer:GetOptions";
+            try
+            {
+                return await CompanyDetails.GetOptionsAsync(_databaseFunctions, _methodName, _ct);
             }
             catch (Exception ex)
             {

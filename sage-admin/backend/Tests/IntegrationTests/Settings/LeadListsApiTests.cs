@@ -44,6 +44,31 @@ public class LeadListsApiTests
     }
 
     [Fact]
+    public async Task Products_HaveAProductCategory_SeededForTheKnownOnes_AndChosenFromActiveCategories()
+    {
+        var token = await TokenAsync("Setting.View", "Setting.Edit");
+        var lists = await Call(HttpMethod.Get, Base, token);
+        var products = List(lists, "Product");
+        var categories = products.GetProperty("categories").EnumerateArray().ToDictionary(c => c.GetProperty("name").GetString()!, c => c.GetProperty("id").GetInt64());
+        long cyber = categories["Cyber Security"], saas = categories["SaaS"];
+        string CategoryOf(string name) => products.GetProperty("values").EnumerateArray().Single(v => v.GetProperty("name").GetString() == name).GetProperty("categoryName").GetString()!;
+        CategoryOf("CrowdStrike").ShouldBe("Cyber Security");
+        CategoryOf("LinkedIn Sales Nav").ShouldBe("SaaS");
+        List(lists, "Source").GetProperty("categories").ValueKind.ShouldBe(JsonValueKind.Null);
+
+        string name = "Prod " + Guid.NewGuid().ToString("N")[..8];
+        var created = await Call(HttpMethod.Post, Base, token, new { list = "Product", name, categoryId = cyber });
+        created.Status.ShouldBe(201, created.Root.ToString());
+        created.Data.GetProperty("categoryName").GetString().ShouldBe("Cyber Security");
+        int id = created.Data.GetProperty("id").GetInt32();
+        var moved = await Call(HttpMethod.Put, $"{Base}/{id}", token, new { list = "Product", name, categoryId = saas, isActive = true });
+        moved.Data.GetProperty("categoryId").GetInt64().ShouldBe(saas);
+        (await Call(HttpMethod.Put, $"{Base}/{id}", token, new { list = "Product", name, categoryId = 999999999, isActive = true })).Status.ShouldBe(400);
+        var none = await Call(HttpMethod.Put, $"{Base}/{id}", token, new { list = "Product", name, isActive = true });
+        none.Data.GetProperty("categoryId").ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+
+    [Fact]
     public async Task Values_AreAdded_Renamed_TurnedOff_AndNamesStayUnique()
     {
         var token = await TokenAsync("Setting.View", "Setting.Edit");

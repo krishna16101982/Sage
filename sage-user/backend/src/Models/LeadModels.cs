@@ -18,8 +18,12 @@ namespace SageUserApi.Models
         public string SecondaryClientDesignation { get; set; }
         public string SecondaryClientEmail { get; set; }
         public string SecondaryClientPhone { get; set; }
+        /// <summary>The first product (the dashboard counts by it).</summary>
         public int? ProductId { get; set; }
         public string ProductName { get; set; }
+        /// <summary>Every product of the lead, and their names ("A, B").</summary>
+        public List<int> ProductIds { get; set; } = new List<int>();
+        public string ProductNames { get; set; }
         public int? SourceId { get; set; }
         public string SourceName { get; set; }
         public string Requirement { get; set; }
@@ -40,6 +44,15 @@ namespace SageUserApi.Models
         public DateOnly LeadDate { get; set; }
         public DateOnly? ClosingDate { get; set; }
         public string Remarks { get; set; }
+        public string ClientAddress { get; set; }
+        public string ClientCity { get; set; }
+        public string ClientState { get; set; }
+        public string ClientCountry { get; set; }
+        public string Website { get; set; }
+        /// <summary>"HH:mm".</summary>
+        public string FollowUpTime { get; set; }
+        /// <summary>Why the lead is junk (Lost / Disqualified).</summary>
+        public string StatusReason { get; set; }
         /// <summary>Days since the created date (India time).</summary>
         public int AgingDays { get; set; }
         /// <summary>The order made from this lead, if any.</summary>
@@ -52,14 +65,66 @@ namespace SageUserApi.Models
         public bool CanEdit { get; set; }
         /// <summary>CanEdit and a sales manager.</summary>
         public bool CanDelete { get; set; }
-        /// <summary>A Won lead with no order yet, for CanEdit or the assigned person.</summary>
+        /// <summary>No order made from the lead yet: Generate Quote (the order form) is offered.</summary>
         public bool CanOrder { get; set; }
+        /// <summary>The lead's latest quotation (DDL 056): Pending, Approved or Rejected.</summary>
+        public Guid? QuoteId { get; set; }
+        public string QuoteNumber { get; set; }
+        public string QuoteStatus { get; set; }
+    }
+
+    /// <summary>One row of a quotation's log: Created (NewValue = QT number), Status (OldValue -> NewValue, Note = the order
+    /// number when approved) or Comment (NewValue = the comment).</summary>
+    public class QuotationUpdateDto
+    {
+        public long Id { get; set; }
+        public string Kind { get; set; } = string.Empty;
+        public string OldValue { get; set; }
+        public string NewValue { get; set; }
+        public string Note { get; set; }
+        public Guid ById { get; set; }
+        public string ByName { get; set; } = string.Empty;
+        public DateTime CreatedAtUtc { get; set; }
+    }
+
+    /// <summary>A comment on a lead (lead details page > Comments).</summary>
+    public class LeadCommentDto
+    {
+        public long Id { get; set; }
+        public string Comment { get; set; } = string.Empty;
+        public Guid ById { get; set; }
+        public string ByName { get; set; } = string.Empty;
+        public DateTime CreatedAtUtc { get; set; }
+    }
+
+    /// <summary>One row of a lead's history ("View All Updates").</summary>
+    public class LeadUpdateDto
+    {
+        public long Id { get; set; }
+        /// <summary>Created (NewValue = the lead number), Changed (Field went from OldValue to NewValue), Comment (NewValue = the
+        /// comment) or Order (NewValue = the order number).</summary>
+        public string Kind { get; set; } = string.Empty;
+        public string Field { get; set; }
+        public string OldValue { get; set; }
+        public string NewValue { get; set; }
+        public Guid ById { get; set; }
+        public string ByName { get; set; } = string.Empty;
+        public DateTime CreatedAtUtc { get; set; }
     }
 
     /// <summary>A value of an Admin-managed lead list (product, source, billing cycle).</summary>
     public class LeadListOption
     {
         public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        /// <summary>Products: the product category (DDL 055); null = none (listed under every category).</summary>
+        public long? CategoryId { get; set; }
+    }
+
+    /// <summary>A product category for the lead form's Category drop-down (it filters the products).</summary>
+    public class LeadCategoryOption
+    {
+        public long Id { get; set; }
         public string Name { get; set; } = string.Empty;
     }
 
@@ -117,6 +182,8 @@ namespace SageUserApi.Models
     /// <summary>GET api/user/leads/options: the lists of the lead form and filters.</summary>
     public class LeadOptions
     {
+        /// <summary>The product categories that have active lead products, in order.</summary>
+        public List<LeadCategoryOption> Categories { get; set; } = new List<LeadCategoryOption>();
         public List<LeadListOption> Products { get; set; } = new List<LeadListOption>();
         public List<LeadListOption> Sources { get; set; } = new List<LeadListOption>();
         public List<LeadListOption> BillingCycles { get; set; } = new List<LeadListOption>();

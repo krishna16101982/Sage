@@ -2,19 +2,32 @@
   <div class="stack-xs">
     @if (editing()) {
       <a class="link-button text-sm" [routerLink]="['/sales', id()]">← Back to the order</a>
+    } @else if (leadFixed()) {
+      <a class="link-button text-sm" routerLink="/leads">← Back to Lead Records</a>
     } @else {
-      <a class="link-button text-sm" routerLink="/sales/list">← Back to sales</a>
+      <a class="link-button text-sm" routerLink="/sales/quotations">← Back to quotations</a>
     }
     <div class="row">
-      <h1 class="page-title">{{ editing() ? 'Edit order' + (saleNumber() ? ' ' + saleNumber() : '') : 'New order form' }}</h1>
+      <h1 class="page-title">{{ editing() ? (isQuote() ? 'Edit quotation' : 'Edit order') + (saleNumber() ? ' ' + saleNumber() : '') : isQuote() ? 'New quotation' : 'New order form' }}</h1>
       <span class="spacer"></span>
-      <span class="badge badge-warning"></span>
+      @if (editing()) {
+        <a class="btn btn-secondary order-cancel" [routerLink]="['/sales', id()]">Cancel</a>
+      } @else {
+        <a class="btn btn-secondary order-cancel" [routerLink]="leadFixed() ? '/leads' : '/sales/quotations'">Cancel</a>
+      }
     </div>
-    @if (editing()) {
+    @if (locked()) {
+      @if (editQuoteStatus() === 'Approved') {
+        <p class="hint"><strong>Quotation {{ editQuoteNumber() }} was approved and is order {{ saleNumber() }}:</strong> its form can no longer be changed and it stays Signed. Add a comment in the Comments box.</p>
+      } @else {
+        <p class="hint"><strong>Its document is Signed:</strong> the form can no longer be changed. Update its tracking status or add a comment in the Tracking box (set the status back to change the form).</p>
+      }
+    } @else if (editing()) {
       <p class="hint">Change any section and save. The sale number stays the same, prices come from the price list of the order's financial year, and the order form PDF is made again.</p>
     } @else {
       <p class="hint">Fill in the sections; the order summary on the right updates as you go. Prices come from the price list.</p>
-      @if (copiedFrom()) { <p class="hint">Copy of order <strong>{{ copiedFrom() }}</strong>: check the start date, seats and price, then save it as a new order.</p> }
+      <p class="hint">This is saved as a <strong>quotation</strong> (QT number, Quotation Status Pending). Send its document for signing (Tracking: Sent to DocuSign, then Signed); once Signed, set its Quotation Status to Approved and it becomes an order in Order forms, and the lead becomes Won.</p>
+      @if (copiedFrom()) { <p class="hint">Copy of <strong>{{ copiedFrom() }}</strong>: check the start date, seats and price, then save it as a new quotation.</p> }
     }
   </div>
 
@@ -42,11 +55,18 @@
                   </label>
                 }
               } @else {
-                <div class="field-label">Lead
-                  <app-lead-picker [(lead)]="selectedLead" />
-                </div>
+                @if (leadFixed()) {
+                  <label class="field-label">Lead
+                    <input class="field" name="lead" [value]="(selectedLead()?.leadNumber ?? '') + (selectedLead() ? ' · ' + selectedLead()!.companyName : '')" disabled
+                           title="The quotation is for this lead" />
+                  </label>
+                } @else {
+                  <div class="field-label">Lead
+                    <app-lead-picker [(lead)]="selectedLead" />
+                  </div>
+                }
                 @if (!selectedLead()) {
-                  <p class="hint">No lead: when you save, a lead (status Open) is created for this company and linked to the order. Fill in its other details later in Lead Records → Edit.</p>
+                  <p class="hint">No lead: when you save, a lead (status Proposal) is created for this company and linked to the quotation; it becomes Won when the quotation is approved. The lead is locked while it has a quotation (comments only).</p>
                 }
               }
               @if (!companyFromLead()) {
@@ -77,7 +97,7 @@
               </div>
             </header>
             <div class="card-body stack-sm">
-              <div class="form-grid-3">
+              <div [class.form-grid-3]="moduleChoices().length === 0" [class.form-grid-4]="moduleChoices().length > 0">
                 <label class="field-label">Category
                   <select class="field" name="categoryId" [ngModel]="categoryId()" (ngModelChange)="chooseCategory($event)">
                     <option [ngValue]="null">Choose...</option>
@@ -87,9 +107,19 @@
                 <label class="field-label">Product
                   <select class="field" name="productId" [disabled]="!category()" [ngModel]="productId()" (ngModelChange)="chooseProduct($event)">
                     <option [ngValue]="null">Choose...</option>
-                    @for (p of category()?.products ?? []; track p.id) { <option [ngValue]="p.id">{{ p.name }}</option> }
+                    @for (p of category()?.products ?? []; track p.id) {
+                      <option [ngValue]="p.id" [disabled]="p.plans.length === 0">{{ p.name }}{{ p.solutionArea ? ' · ' + p.solutionArea : '' }}{{ p.plans.length === 0 ? ' (no plans yet)' : '' }}</option>
+                    }
                   </select>
                 </label>
+                @if (moduleChoices().length > 0) {
+                  <label class="field-label">Module / Solution
+                    <select class="field" name="moduleId" [ngModel]="moduleId()" (ngModelChange)="moduleId.set($event)">
+                      <option [ngValue]="null">Choose...</option>
+                      @for (m of moduleChoices(); track m.id) { <option [ngValue]="m.id">{{ m.name }}</option> }
+                    </select>
+                  </label>
+                }
                 <label class="field-label">Plan
                   <select class="field" name="planId" [disabled]="!product()" [ngModel]="planId()" (ngModelChange)="choosePlan($event)">
                     <option [ngValue]="null">Choose...</option>
@@ -99,15 +129,44 @@
                   </select>
                 </label>
               </div>
-              <div class="form-grid-4">
-                <label class="field-label">Seats
+              @if (product(); as p) {
+                @if (p.solutionArea || p.distributor || p.description) {
+                  <p class="hint">
+                    @if (p.solutionArea) { <strong>{{ p.solutionArea }}</strong> }
+                    @if (p.distributor) { {{ p.solutionArea ? ' · ' : '' }}Disti: {{ p.distributor }} }
+                    @if (p.description) { {{ p.solutionArea || p.distributor ? ' — ' : '' }}{{ p.description }} }
+                  </p>
+                }
+              }
+              <div class="form-grid-6">
+                <label class="field-label">{{ unitPlural() }}
                   <input class="field" name="quantity" type="number" min="1" max="100000" step="1" [ngModel]="quantity()" (ngModelChange)="quantity.set($event)" />
                 </label>
-                <div class="field-label">Unit price (per seat / {{ plan() ? planTermText() : 'year' }})
-                  <div class="field amount">{{ plan() && (!plan()!.hasSeatPrices || seatRange()) ? inr(unitPrice()) : '-' }}</div>
-                </div>
+                @if (isOpenPrice()) {
+                  <label class="field-label">Unit price (per {{ unitLower() }} / {{ planTermText() }}) *
+                    <input class="field amount" name="enteredPrice" type="number" min="0.01" step="0.01" placeholder="No fixed price: enter it"
+                           [ngModel]="enteredPrice()" (ngModelChange)="enteredPrice.set($event === '' ? null : $event)" />
+                  </label>
+                } @else if (basePlus(); as b) {
+                  <div class="field-label">Price (per {{ planTermText() }})
+                    <div class="field amount" [title]="b.note">{{ inr(b.base) }} for {{ b.included }} + {{ inr(b.extraPrice) }} each</div>
+                  </div>
+                } @else {
+                  <div class="field-label">Unit price (per {{ unitLower() }} / {{ plan() ? planTermText() : 'year' }})
+                    <div class="field amount">{{ plan() && (!plan()!.hasSeatPrices || seatRange()) ? inr(unitPrice()) : '-' }}</div>
+                  </div>
+                }
+                <!-- Sale Price: starts as the Unit price; the seller may change it. Discount, GST and totals use it. -->
+                <label class="field-label">Sale price (per {{ unitLower() }} / {{ plan() ? planTermText() : 'year' }})
+                  <input class="field amount" name="salePrice" type="number" min="0.01" step="0.01" [disabled]="!plan()"
+                         [ngModel]="salePriceBox()" (ngModelChange)="salePrice.set($event === '' ? null : $event)" />
+                </label>
                 <label class="field-label">Discount %
                   <input class="field" name="discountPercent" type="number" min="0" max="100" step="0.01" [ngModel]="discountPercent()" (ngModelChange)="discountPercent.set($event)" />
+                </label>
+                <label class="field-label">OTC (one time charge)
+                  <input class="field amount" name="otcAmount" type="number" min="0" step="0.01"
+                         [ngModel]="otcAmount()" (ngModelChange)="otcAmount.set($event === '' ? null : $event)" />
                 </label>
                 <label class="field-label">GST %
                   <input class="field" name="gstPercent" type="number" min="0" max="28" step="0.01" [ngModel]="gstPercent()" (ngModelChange)="gstPercent.set($event)" />
@@ -144,10 +203,14 @@
                       <input class="field" name="pDesignation" maxlength="100" [ngModel]="primary().designation" (ngModelChange)="setPrimary('designation', $event)" />
                     </label>
                     <label class="field-label">Email
-                      <input class="field" name="pEmail" type="email" maxlength="256" [ngModel]="primary().email" (ngModelChange)="setPrimary('email', $event)" />
+                      <input class="field" name="pEmail" type="email" maxlength="256" [class.field-invalid]="!!contactError('primary', 'email')"
+                             [ngModel]="primary().email" (ngModelChange)="setPrimary('email', $event)" (input)="typedContact($event, 'primary', 'email')" />
+                      @if (contactError('primary', 'email'); as e) { <span class="field-error">{{ e }}</span> }
                     </label>
                     <label class="field-label">Contact number
-                      <input class="field" name="pPhone" type="tel" inputmode="numeric" maxlength="10" [ngModel]="primary().phone" (ngModelChange)="setPrimary('phone', $event)" />
+                      <input class="field" name="pPhone" type="tel" inputmode="numeric" maxlength="13" [class.field-invalid]="!!contactError('primary', 'phone')"
+                             [ngModel]="primary().phone" (ngModelChange)="setPrimary('phone', $event)" (input)="typedContact($event, 'primary', 'phone')" />
+                      @if (contactError('primary', 'phone'); as e) { <span class="field-error">{{ e }}</span> }
                     </label>
                   </div>
                 </div>
@@ -165,10 +228,14 @@
                       <input class="field" name="bDesignation" maxlength="100" [ngModel]="billing().designation" (ngModelChange)="setBilling('designation', $event)" />
                     </label>
                     <label class="field-label">Email
-                      <input class="field" name="bEmail" type="email" maxlength="256" [ngModel]="billing().email" (ngModelChange)="setBilling('email', $event)" />
+                      <input class="field" name="bEmail" type="email" maxlength="256" [class.field-invalid]="!!contactError('billing', 'email')"
+                             [ngModel]="billing().email" (ngModelChange)="setBilling('email', $event)" (input)="typedContact($event, 'billing', 'email')" />
+                      @if (contactError('billing', 'email'); as e) { <span class="field-error">{{ e }}</span> }
                     </label>
                     <label class="field-label">Contact number
-                      <input class="field" name="bPhone" type="tel" inputmode="numeric" maxlength="10" [ngModel]="billing().phone" (ngModelChange)="setBilling('phone', $event)" />
+                      <input class="field" name="bPhone" type="tel" inputmode="numeric" maxlength="13" [class.field-invalid]="!!contactError('billing', 'phone')"
+                             [ngModel]="billing().phone" (ngModelChange)="setBilling('phone', $event)" (input)="typedContact($event, 'billing', 'phone')" />
+                      @if (contactError('billing', 'phone'); as e) { <span class="field-error">{{ e }}</span> }
                     </label>
                   </div>
                   <p class="hint">Left empty, the order bills the primary contact.</p>
@@ -195,11 +262,14 @@
                 <label class="field-label">Paid months
                   <select class="field" name="paidMonths" [ngModel]="paidMonthsChoice()" (ngModelChange)="choosePaidMonths($event)">
                     <option [ngValue]="null" disabled>Select</option>
-                    @for (m of paidMonthChoices; track m) { <option [ngValue]="m">{{ m }}</option> }
+                    @for (m of paidMonthChoices(); track m.months) { <option [ngValue]="m.months">{{ m.label }}</option> }
                   </select>
+                  @if (options() && paidMonthChoices().length === 0) {
+                    <span class="hint text-danger">No paid months in the list. Ask the admin to add them (Admin Panel &gt; Settings &gt; Lists &gt; Paid months).</span>
+                  }
                 </label>
                 <label class="field-label">Free months (same price)
-                  <select class="field" name="freeMonths" [ngModel]="freeMonths()" (ngModelChange)="freeMonths.set($event)">
+                  <select class="field" name="freeMonths" [ngModel]="freeMonths()" (ngModelChange)="chooseFreeMonths($event)">
                     @for (m of freeMonthChoices(); track m) { <option [ngValue]="m">{{ m === 0 ? 'None' : '+' + m }}</option> }
                   </select>
                 </label>
@@ -302,7 +372,7 @@
               <div class="stack-xs">
                 <span class="page-eyebrow">Order summary</span>
                 <span class="font-semibold">{{ customer()?.name ?? 'No company yet' }}</span>
-                <span class="text-sm text-muted">{{ plan() ? product()!.name + ' · ' + plan()!.name : 'No product yet' }}</span>
+                <span class="text-sm text-muted">{{ plan() ? product()!.name + (module() ? ' · ' + module()!.name : '') + ' · ' + plan()!.name : 'No product yet' }}</span>
               </div>
               <div class="stack-xs text-sm">
                 <div class="summary-row"><span class="text-muted">Term</span><span>{{ termText() }}</span></div>
@@ -312,17 +382,43 @@
                 <div class="summary-row"><span class="text-muted">Currency</span><span>{{ currencyText() }}</span></div>
               </div>
               <div class="subcard stack-xs text-sm">
-                <div class="summary-row"><span>Subtotal ({{ quantity() ?? 0 }} × {{ inr(unitPrice()) }}@if (terms() !== 1) { × {{ termsText() }} })</span><span>{{ inr(listAmount()) }}</span></div>
+                @if (!salePriceChanged() && basePlus(); as b) {
+                  <div class="summary-row"><span>Subtotal ({{ inr(b.base) }} for {{ b.included }}@if (b.extraUnits > 0) { + {{ b.extraUnits }} × {{ inr(b.extraPrice) }} }@if (terms() !== 1) { × {{ termsText() }} })</span><span>{{ inr(listAmount()) }}</span></div>
+                } @else {
+                  <div class="summary-row"><span>Subtotal ({{ quantity() ?? 0 }} × {{ inr(salePriceChanged() ? +salePrice()! : unitPrice()) }}@if (terms() !== 1) { × {{ termsText() }} })</span><span>{{ inr(listAmount()) }}</span></div>
+                }
                 <div class="summary-row"><span>After {{ discountPercent() ?? 0 }}% discount</span><span>{{ inr(saleAmount()) }}</span></div>
+                @if (otc() > 0) {
+                  <div class="summary-row"><span>One time charge (OTC)</span><span>{{ inr(otc()) }}</span></div>
+                }
                 <div class="summary-row"><span>Tax ({{ gstPercent() ?? 0 }}% GST)</span><span>{{ inr(taxAmount()) }}</span></div>
                 <div class="summary-row summary-total"><span>Order total</span><span>{{ inr(totalAmount()) }}</span></div>
               </div>
             </div>
           </section>
 
+          @if (saveError()) { <app-alert kind="error">{{ saveError() }}</app-alert> }
+          @if (problems().length > 0) {
+            <ul class="hint stack-xs" aria-label="Still needed">
+              @for (p of problems(); track p) { <li>• {{ p }}</li> }
+            </ul>
+          }
+          @if (!locked()) {
+          <button type="submit" class="btn btn-primary btn-block" [disabled]="busy() || problems().length > 0">{{ busy() ? 'Saving...' : editing() ? 'Save changes' : isQuote() ? 'Generate quotation' : 'Save order' }}</button>
+          }
+          <!-- The form as filled in, printed without saving (same layout as the saved order's PDF). -->
+          <div class="draft-files">
+            <button type="button" class="btn btn-secondary" [disabled]="!!fileBusy() || problems().length > 0" (click)="printDraft('pdf')">{{ fileBusy() === 'pdf' ? 'Making...' : 'Download PDF' }}</button>
+            <button type="button" class="btn btn-secondary" [disabled]="!!fileBusy() || problems().length > 0" (click)="printDraft('word')">{{ fileBusy() === 'word' ? 'Making...' : 'Download Word' }}</button>
+            <button type="button" class="btn btn-secondary" [disabled]="!!fileBusy() || problems().length > 0" (click)="printDraft('preview')">{{ fileBusy() === 'preview' ? 'Opening...' : 'Preview PDF' }}</button>
+          </div>
+          <!-- Tracking (edit only): the document's status and a comment, saved on their own with Update. -->
+          @if (editing()) {
           <section class="card">
             <div class="card-body stack-sm">
-              <h2 class="section-title">Tracking</h2>
+              <h2 class="section-title">{{ approved() ? 'Comments' : 'Tracking' }}</h2>
+              <!-- Approved: it stays Signed; only comments are added. -->
+              @if (!approved()) {
               <label class="field-label">Status
                 <select class="field" name="trackingStatus" [ngModel]="trackingStatusId()" (ngModelChange)="trackingStatusId.set($event)">
                   @for (t of trackingChoices(); track t.id) { <option [ngValue]="t.id">{{ t.name }}</option> }
@@ -333,29 +429,34 @@
                   <textarea class="field" name="cancelReason" rows="2" maxlength="500" [ngModel]="cancelReason()" (ngModelChange)="cancelReason.set($event)"></textarea>
                 </label>
                 <p class="hint">
-                  {{ isManager() ? 'Saving cancels this order (it stays on record as cancelled).' : 'Saving sends a cancellation request to your manager; the order is cancelled when they approve.' }}
+                  {{ isManager() ? 'Update cancels this order (it stays on record as cancelled).' : 'Update sends a cancellation request to your manager; the order is cancelled when they approve.' }}
                 </p>
               }
+              }
+              @if (isQuote()) {
+                <div class="field-label" role="radiogroup" aria-label="Quotation status">Quotation status
+                  <div class="qd-choices">
+                    <label class="qd-choice"><input type="radio" name="decision" value="Pending" [checked]="decision() === 'Pending'" (change)="decision.set('Pending')" /> Pending</label>
+                    <label class="qd-choice" [class.qd-off]="trackingStatusId() !== trackingSigned" [title]="trackingStatusId() === trackingSigned ? 'Make it an order' : 'Set Status to Signed first'">
+                      <input type="radio" name="decision" value="Approved" [disabled]="trackingStatusId() !== trackingSigned" [checked]="decision() === 'Approved'" (change)="decision.set('Approved')" /> Approve</label>
+                    <label class="qd-choice" [class.qd-off]="trackingStatusId() !== trackingSigned" [title]="trackingStatusId() === trackingSigned ? 'Close it as rejected' : 'Set Status to Signed first'">
+                      <input type="radio" name="decision" value="Rejected" [disabled]="trackingStatusId() !== trackingSigned" [checked]="decision() === 'Rejected'" (change)="decision.set('Rejected')" /> Reject</label>
+                  </div>
+                </div>
+                @if (decision() === 'Approved') { <p class="hint">Update approves it: it gets an order number, shows in Order forms and the lead becomes Won. This cannot be undone.</p> }
+                @else if (decision() === 'Rejected') { <p class="hint">Update rejects it: it is kept as a record and cannot be edited; the lead can get a new quotation.</p> }
+              }
+              <label class="field-label">Comment
+                <textarea class="field" name="quoteComment" rows="3" maxlength="2000" placeholder="Optional: added to the comments and log"
+                          [ngModel]="quoteComment()" (ngModelChange)="quoteComment.set($event)"></textarea>
+              </label>
+              @if (trackingError()) { <app-alert kind="error">{{ trackingError() }}</app-alert> }
+              @if (trackingNotice()) { <app-alert kind="success">{{ trackingNotice() }}</app-alert> }
+              <button type="button" class="btn btn-secondary btn-block" [disabled]="trackingBusy() || (trackingStatusId() === trackingCancelled && !cancelReason().trim())"
+                      (click)="updateTracking()" [title]="approved() ? 'Adds the comment' : 'Saves the status and the comment only, not the rest of the form'">{{ trackingBusy() ? (approved() ? 'Posting...' : 'Updating...') : approved() ? 'Post comment' : 'Update' }}</button>
+              @if (isQuote() && trackingStatusId() !== trackingSigned) { <p class="hint">Approve and Reject are available once Status is Signed.</p> }
             </div>
           </section>
-
-          @if (saveError()) { <app-alert kind="error">{{ saveError() }}</app-alert> }
-          @if (problems().length > 0) {
-            <ul class="hint stack-xs" aria-label="Still needed">
-              @for (p of problems(); track p) { <li>• {{ p }}</li> }
-            </ul>
-          }
-          <button type="submit" class="btn btn-primary btn-block" [disabled]="busy() || problems().length > 0">{{ busy() ? 'Saving...' : editing() ? 'Save changes' : 'Save order' }}</button>
-          <!-- The form as filled in, printed without saving (same layout as the saved order's PDF). -->
-          <div class="draft-files">
-            <button type="button" class="btn btn-secondary" [disabled]="!!fileBusy() || problems().length > 0" (click)="printDraft('pdf')">{{ fileBusy() === 'pdf' ? 'Making...' : 'Download PDF' }}</button>
-            <button type="button" class="btn btn-secondary" [disabled]="!!fileBusy() || problems().length > 0" (click)="printDraft('word')">{{ fileBusy() === 'word' ? 'Making...' : 'Download Word' }}</button>
-            <button type="button" class="btn btn-secondary draft-wide" [disabled]="!!fileBusy() || problems().length > 0" (click)="printDraft('preview')">{{ fileBusy() === 'preview' ? 'Opening...' : 'Preview PDF' }}</button>
-          </div>
-          @if (editing()) {
-            <a class="btn btn-secondary btn-block" [routerLink]="['/sales', id()]">Cancel</a>
-          } @else {
-            <a class="btn btn-secondary btn-block" routerLink="/sales/list">Cancel</a>
           }
         </aside>
       </form>

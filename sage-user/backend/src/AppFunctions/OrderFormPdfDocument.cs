@@ -31,7 +31,7 @@ namespace SageUserApi.AppFunctions
         public static byte[] Render(OrderFormPdfData _d, OrderFormPdfSettings _settings, string _assetsFolder)
         {
             var _doc = new Document();
-            _doc.Info.Title = $"Order form {_d.SaleNumber}";
+            _doc.Info.Title = $"{_d.DocumentName} {_d.SaleNumber}";
             _doc.Info.Author = _settings.CompanyName;
             Style _normal = _doc.Styles[StyleNames.Normal]!;
             _normal.Font.Name = OrderFormPdfFonts.Family;
@@ -91,19 +91,46 @@ namespace SageUserApi.AppFunctions
 
             HRule(_s, 0.75, Line, 4, 6);
 
-            string _productLogo = Path.Combine(_assets, $"product-{_d.ProductCode}.png");
-            if (File.Exists(_productLogo))
+            // Product / module logo: the file at its LogoPath in the logo folder (uploaded on the Admin Panel's product form).
+            byte[] _productLogo = ProductLogo(_d);
+            if (_productLogo != null)
             {
                 Paragraph _p = _s.AddParagraph();
                 _p.Format.Alignment = ParagraphAlignment.Center;
                 _p.Format.SpaceAfter = Unit.FromPoint(4);
-                _p.AddImage(_productLogo).Width = Unit.FromCentimeter(4.0);
+                (double _w, double _h) = LogoSizeCm(_productLogo);
+                MigraDoc.DocumentObjectModel.Shapes.Image _image = _p.AddImage("base64:" + Convert.ToBase64String(_productLogo));
+                _image.LockAspectRatio = false;
+                _image.Width = Unit.FromCentimeter(_w);
+                _image.Height = Unit.FromCentimeter(_h);
             }
+        }
+
+        /// <summary>The order's module / product logo (read from its file by OrderFormPdfFunctions) when it is a PNG, or null.</summary>
+        public static byte[] ProductLogo(OrderFormPdfData _d)
+            => _d.ProductLogo != null && PngSize(_d.ProductLogo).Width > 0 ? _d.ProductLogo : null;
+
+        /// <summary>Width and height of a PNG (from its IHDR chunk), or (0, 0) when it is not a PNG.</summary>
+        public static (int Width, int Height) PngSize(byte[] _png)
+        {
+            if (_png == null || _png.Length < 24 || _png[0] != 0x89 || _png[1] != 0x50 || _png[2] != 0x4E || _png[3] != 0x47) return (0, 0);
+            return ((_png[16] << 24) | (_png[17] << 16) | (_png[18] << 8) | _png[19], (_png[20] << 24) | (_png[21] << 16) | (_png[22] << 8) | _png[23]);
+        }
+
+        /// <summary>A logo fitted in a box 5 cm wide and 2.35 cm high, keeping its shape (LinkedIn stays 4 cm wide as before).</summary>
+        public static (double Width, double Height) LogoSizeCm(byte[] _png)
+        {
+            (int _pw, int _ph) = PngSize(_png);
+            if (_pw <= 0 || _ph <= 0) return (4.0, 2.0);
+            const double MaxW = 5.0, MaxH = 2.35;
+            double _w = MaxW, _h = MaxW * _ph / _pw;
+            if (_h > MaxH) { _h = MaxH; _w = MaxH * _pw / _ph; }
+            return (_w, _h);
         }
 
         private static void AddCustomer(Section _s, OrderFormPdfData _d)
         {
-            Paragraph _for = _s.AddParagraph($"Order form for: {_d.CustomerName}");
+            Paragraph _for = _s.AddParagraph($"{_d.DocumentName} for: {_d.CustomerName}");
             _for.Format.Alignment = ParagraphAlignment.Center;
             _for.Format.Font.Size = 16;
             _for.Format.Font.Color = Heading;
@@ -157,7 +184,7 @@ namespace SageUserApi.AppFunctions
             _t.BottomPadding = Unit.FromPoint(6);
             _t.LeftPadding = Unit.FromCentimeter(0.3);
             foreach (double _w in new[] { 6.0, 6.3, 5.5 }) _t.AddColumn(Unit.FromCentimeter(_w));
-            AddInfoRow(_t, ("Start Date:", LongDate(_d.StartDate, " - ")), ("End Date:", LongDate(_d.EndDate, " - ")), ("Term:", $"{_d.TermMonths} months"));
+            AddInfoRow(_t, ("Start Date:", LongDate(_d.StartDate, " - ")), ("End Date:", LongDate(_d.EndDate, " - ")), ("Term:", _d.TermMonths == 1 ? "1 month" : $"{_d.TermMonths} months"));
             AddInfoRow(_t, ("Billing Frequency:", _d.BillingFrequency), ("Billing Method:", _d.BillingMethod), ("Payment Method:", _d.PaymentMethod));
             AddInfoRow(_t, ("Payment term:", _d.PaymentTerm), ("Currency:", _d.Currency), (null, null));
 
@@ -214,7 +241,7 @@ namespace SageUserApi.AppFunctions
             }
 
             Row _p = _t.AddRow();
-            ItemText(_p.Cells[0], _w.ProductTitle, _w.ProductDescription, _w.PeriodLine);
+            ItemText(_p.Cells[0], _w.ProductTitle, _w.ProductDescription, _w.PeriodLine, _d.PriceNote);
             _p.Cells[1].AddParagraph($"₹ {Money(_d.UnitPrice)}");
             _p.Cells[2].AddParagraph(_d.Quantity.ToString(India));
             _p.Cells[3].AddParagraph($"₹ {Money(_d.ListAmount)}");
@@ -241,6 +268,8 @@ namespace SageUserApi.AppFunctions
                 decimal _percent = Math.Round(_d.DiscountAmount * 100m / _d.ListAmount, 2);
                 TotalRow(_t, $"After {_percent.ToString("0.##", CultureInfo.InvariantCulture)}% Discount", Fixed(_d.SaleAmount), false, false);
             }
+            // One Time Charge (DDL 049): added before GST.
+            if (_d.OtcAmount > 0) TotalRow(_t, "One Time Charge (OTC):", Fixed(_d.OtcAmount), false, false);
             TotalRow(_t, $"Estimated Tax ({_d.GstPercent.ToString("0.##", CultureInfo.InvariantCulture)}% GST):", Fixed(_d.TaxAmount), false, false);
             TotalRow(_t, $"Estimated Order Total ({_d.Currency ?? "INR"}):", Fixed(_d.TotalAmount), true, true);
             // The totals stay together on one page.
@@ -338,7 +367,7 @@ namespace SageUserApi.AppFunctions
             }
         }
 
-        private static void ItemText(Cell _cell, string _title, string _description, string _period)
+        private static void ItemText(Cell _cell, string _title, string _description, string _period, string _priceNote = null)
         {
             if (Has(_title))
             {
@@ -360,6 +389,14 @@ namespace SageUserApi.AppFunctions
                 _p.Format.Font.Size = 9;
                 _p.Format.Font.Bold = true;
                 _p.Format.SpaceBefore = Unit.FromPoint(4);
+            }
+            if (!string.IsNullOrWhiteSpace(_priceNote))
+            {
+                // Base + extra price: how the amount was worked out (the unit price column shows the average per unit).
+                Paragraph _n = _cell.AddParagraph("Pricing: " + _priceNote.Trim());
+                _n.Format.Font.Size = 8.5;
+                _n.Format.Font.Color = Muted;
+                _n.Format.SpaceBefore = Unit.FromPoint(3);
             }
         }
 

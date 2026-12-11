@@ -5,7 +5,7 @@ using Shouldly;
 namespace SageUserApi.Tests.IntegrationTests;
 
 /// <summary>
-/// Lead Records: everyone sees every lead; the creator and the creator's manager change it (the company stays); managers
+/// Lead Records: a sales user sees the leads they created, generated or are assigned to, a manager also their team's; the creator and the creator's manager change it (the company stays); managers
 /// delete it (hidden); paging and filters come from dbo.usp_Lead_GetPaged; New Order links the sale to a Won lead.
 /// </summary>
 [Collection(UserApiFixture.CollectionName)]
@@ -61,16 +61,22 @@ public class LeadsApiTests
         string[] Names(string list) => o.GetProperty(list).EnumerateArray().Select(x => x.GetProperty("name").GetString()!).ToArray();
         Names("products").ShouldContain("LinkedIn Sales Nav");
         Names("products").Length.ShouldBeGreaterThanOrEqualTo(11);
-        Names("sources").ShouldBe(new[] { "Cold Call", "Email Campaign", "Event", "LinkedIn", "Partner", "Referral", "Website" });
+        Names("sources").ShouldBe(new[] { "Cold Call", "Email Campaign", "Event", "LinkedIn", "Partner", "Referral", "Website", "Upsell", "Cross-sell" });
         Names("billingCycles").ShouldBe(new[] { "Monthly", "Quarterly", "Half Yearly", "Yearly" });
-        Names("statuses").ShouldBe(new[] { "Open", "Warm", "Won", "Lost", "Hold", "Disqualified" });
+        Names("statuses").ShouldBe(new[] { "Open", "Warm", "Demo", "POC", "Proposal", "Won", "Lost", "Hold", "Disqualified" });
         Names("types").ShouldBe(new[] { "Self Working", "Passed" });
         o.GetProperty("salesUsers").GetArrayLength().ShouldBeGreaterThan(0);
+        // Product categories filter the products: each product carries its category.
+        var categories = o.GetProperty("categories").EnumerateArray().ToDictionary(c => c.GetProperty("name").GetString()!, c => c.GetProperty("id").GetInt64());
+        categories.Keys.ShouldContain("SaaS");
+        categories.Keys.ShouldContain("Cyber Security");
+        var crowdStrike = o.GetProperty("products").EnumerateArray().Single(p => p.GetProperty("name").GetString() == "CrowdStrike");
+        crowdStrike.GetProperty("categoryId").GetInt64().ShouldBe(categories["Cyber Security"]);
         (await Call(HttpMethod.Get, $"{Api}/leads/options")).Status.ShouldBe(401);
     }
 
     [Fact]
-    public async Task EveryoneSeesALead_OnlyTheCreatorAndTheirManagerChangeIt_AndTheCompanyStays()
+    public async Task ALeadIsSeenByItsPeopleAndTheirManagers_OnlyTheCreatorAndTheirManagerChangeIt_AndTheCompanyStays()
     {
         var manager = await SalesData.CreateAsync(_fx.Db);
         var person = await SalesData.CreateAsync(_fx.Db, "SalesPerson", manager);
@@ -92,13 +98,27 @@ public class LeadsApiTests
         lead.GetProperty("canEdit").GetBoolean().ShouldBeTrue();
         lead.GetProperty("canDelete").GetBoolean().ShouldBeFalse();     // a sales person never deletes
 
-        // Someone from another team sees it, but cannot change it.
+        // The assigned person (from another team) and their manager see it, but cannot change it.
         var ot = await TokenAsync(other);
         var seen = (await ListAsync(ot, $"search={Uri.EscapeDataString(companyName)}")).GetProperty("items").EnumerateArray().Single();
         seen.GetProperty("canEdit").GetBoolean().ShouldBeFalse();
         var refused = await Call(HttpMethod.Put, $"{Api}/leads/{id}", Lead(company, person, other, options), ot);
         refused.Status.ShouldBe(403);
-        (await Call(HttpMethod.Put, $"{Api}/leads/{id}", Lead(company, person, other, options), await TokenAsync(otherManager))).Status.ShouldBe(403);
+        var omt = await TokenAsync(otherManager);
+        (await ListAsync(omt, $"search={Uri.EscapeDataString(companyName)}")).GetProperty("totalCount").GetInt32().ShouldBe(1);
+        (await Call(HttpMethod.Put, $"{Api}/leads/{id}", Lead(company, person, other, options), omt)).Status.ShouldBe(403);
+
+        // Anyone else does not see it at all: not listed, not counted, and its page, comments and updates are not found.
+        var outsider = await SalesData.CreateAsync(_fx.Db, "SalesPerson", await SalesData.CreateAsync(_fx.Db));
+        var xt = await TokenAsync(outsider);
+        (await ListAsync(xt, $"search={Uri.EscapeDataString(companyName)}")).GetProperty("totalCount").GetInt32().ShouldBe(0);
+        (await Call(HttpMethod.Get, $"{Api}/leads/summary", bearer: xt)).Data.GetProperty("totalLeads").GetInt32().ShouldBe(0);
+        (await Call(HttpMethod.Get, $"{Api}/leads/{id}", bearer: xt)).Status.ShouldBe(404);
+        (await Call(HttpMethod.Get, $"{Api}/leads/{id}/comments", bearer: xt)).Status.ShouldBe(404);
+        (await Call(HttpMethod.Get, $"{Api}/leads/{id}/updates", bearer: xt)).Status.ShouldBe(404);
+        (await Call(HttpMethod.Post, $"{Api}/leads/{id}/comments", new { comment = "Hello" }, xt)).Status.ShouldBe(404);
+        (await Call(HttpMethod.Put, $"{Api}/leads/{id}", Lead(company, person, other, options), xt)).Status.ShouldBe(404);
+        (await Call(HttpMethod.Delete, $"{Api}/leads/{id}", bearer: xt)).Status.ShouldBe(404);
 
         // The creator's manager changes it; the company cannot be changed.
         var mt = await TokenAsync(manager);
@@ -119,7 +139,7 @@ public class LeadsApiTests
 
         // Delete: not a sales person, not another team's manager; the creator's manager hides it.
         (await Call(HttpMethod.Delete, $"{Api}/leads/{id}", bearer: pt)).Status.ShouldBe(403);
-        (await Call(HttpMethod.Delete, $"{Api}/leads/{id}", bearer: await TokenAsync(otherManager))).Status.ShouldBe(403);
+        (await Call(HttpMethod.Delete, $"{Api}/leads/{id}", bearer: omt)).Status.ShouldBe(403);
         (await Call(HttpMethod.Get, $"{Api}/leads/{id}", bearer: mt)).Data.GetProperty("canDelete").GetBoolean().ShouldBeTrue();
         (await Call(HttpMethod.Delete, $"{Api}/leads/{id}", bearer: mt)).Status.ShouldBe(200);
         (await Call(HttpMethod.Get, $"{Api}/leads/{id}", bearer: pt)).Status.ShouldBe(404);
@@ -142,12 +162,107 @@ public class LeadsApiTests
         (await Call(HttpMethod.Post, $"{Api}/leads", Lead(company, manager, manager, options, b => b["clientEmail"] = "not-an-email"), mt)).Status.ShouldBe(400);
         (await Call(HttpMethod.Post, $"{Api}/leads", Lead(company, manager, manager, options, b => b["clientPhone"] = "12345678901"), mt)).Status.ShouldBe(400);
         (await Call(HttpMethod.Post, $"{Api}/leads", Lead(company, manager, manager, options, b => b["monthlyExpectedRevenue"] = -1m), mt)).Status.ShouldBe(400);
-        (await Call(HttpMethod.Post, $"{Api}/leads", Lead(company, manager, manager, options, b => b["leadDate"] = null), mt)).Status.ShouldBe(400);
+        // Left out, the created date is today (the lead form does not show it).
+        (await Call(HttpMethod.Post, $"{Api}/leads", Lead(company, manager, manager, options, b => b["leadDate"] = null), mt)).Status.ShouldBe(201);
         var person = await Call(HttpMethod.Post, $"{Api}/leads", Lead(company, inactive, manager, options), mt);
         person.Status.ShouldBe(400);
         person.FirstMessage.ShouldContain("active sales users");
         var wrongList = await Call(HttpMethod.Post, $"{Api}/leads", Lead(company, manager, manager, options, b => b["productId"] = 999999), mt);
-        wrongList.FirstMessage.ShouldBe("Choose a product from the list");
+        wrongList.FirstMessage.ShouldBe("Choose the products from the list");
+    }
+
+    [Fact]
+    public async Task LeadForm_KeepsSeveralProducts_RecordsEveryChange_AndTakesComments()
+    {
+        var manager = await SalesData.CreateAsync(_fx.Db);
+        var person = await SalesData.CreateAsync(_fx.Db, "SalesPerson", manager);
+        var other = await SalesData.CreateAsync(_fx.Db, "SalesPerson");
+        var pt = await TokenAsync(person);
+        var options = (await Call(HttpMethod.Get, $"{Api}/leads/options", bearer: pt)).Data;
+        var company = await CompanyAsync(pt, Unique("Maple Retail "));
+        int aws = IdOf(options, "products", "AWS"), azure = IdOf(options, "products", "AZURE");
+
+        // The New Lead form: no lead type, generated by, assigned person or created date (they get defaults).
+        var created = await Call(HttpMethod.Post, $"{Api}/leads", new
+        {
+            customerId = company, clientName = "Ms. Riya Patel", clientEmail = "riya@example.com", clientPhone = "9876543210",
+            clientAddress = "12 MG Road", clientCity = "Pune", clientState = "Maharashtra", clientCountry = "India",
+            statusId = IdOf(options, "statuses", "Open"), sourceId = IdOf(options, "sources", "Website"), productIds = new[] { aws, azure },
+            nextFollowUpDate = "2026-12-20", closingDate = "2027-01-31", website = "www.maple.example.com", requirement = "Cloud migration"
+        }, pt);
+        created.Status.ShouldBe(201, created.Root.ToString());
+        var lead = created.Data;
+        var id = lead.GetProperty("id").GetGuid();
+        lead.GetProperty("productIds").EnumerateArray().Select(x => x.GetInt32()).OrderBy(x => x).ShouldBe(new[] { aws, azure }.OrderBy(x => x));
+        lead.GetProperty("productNames").GetString()!.ShouldContain("AWS");
+        lead.GetProperty("clientCity").GetString().ShouldBe("Pune");
+        lead.GetProperty("website").GetString().ShouldBe("www.maple.example.com");
+        lead.GetProperty("typeName").GetString().ShouldBe("Self Working");
+        lead.GetProperty("assignedId").GetGuid().ShouldBe(person.PublicId);
+        lead.GetProperty("generatedById").GetGuid().ShouldBe(person.PublicId);
+        // The product filter matches any of the lead's products.
+        (await ListAsync(pt, $"search={lead.GetProperty("leadNumber").GetString()}&productId={azure}")).GetProperty("totalCount").GetInt32().ShouldBe(1);
+
+        // Details page, one Update button: the whole lead as saved, with one field changed (and the hidden fields left out).
+        await _fx.Db.ExecuteNonQueryAsync("UPDATE dbo.Leads SET Remarks = N'Kept', ClientDesignation = N'CTO' WHERE PublicId = @id", new[] { TestDb.P("@id", id) });
+        await _fx.Db.ExecuteNonQueryAsync("UPDATE dbo.SalesUsers SET LastName = N'Manager' WHERE Id = @m", new[] { TestDb.P("@m", manager.Id) });
+        object Saved(Action<Dictionary<string, object?>> change)
+        {
+            var b = new Dictionary<string, object?>
+            {
+                ["clientName"] = "Ms. Riya Patel", ["clientEmail"] = "riya@example.com", ["clientPhone"] = "9876543210",
+                ["clientAddress"] = "12 MG Road", ["clientCity"] = "Pune", ["clientState"] = "Maharashtra", ["clientCountry"] = "India",
+                ["statusId"] = IdOf(options, "statuses", "Open"), ["sourceId"] = IdOf(options, "sources", "Website"), ["productIds"] = new[] { aws, azure },
+                ["nextFollowUpDate"] = "2026-12-20", ["closingDate"] = "2027-01-31", ["website"] = "www.maple.example.com", ["requirement"] = "Cloud migration",
+                ["assignedId"] = person.PublicId
+            };
+            change(b);
+            return b;
+        }
+        var lost = await Call(HttpMethod.Put, $"{Api}/leads/{id}", Saved(b => { b["statusId"] = IdOf(options, "statuses", "Lost"); b["statusReason"] = "Budget cut"; }), pt);
+        lost.Status.ShouldBe(200, lost.Root.ToString());
+        lost.Data.GetProperty("statusReason").GetString().ShouldBe("Budget cut");
+        lost.Data.GetProperty("remarks").GetString().ShouldBe("Kept");
+        lost.Data.GetProperty("clientDesignation").GetString().ShouldBe("CTO");
+        var timed = await Call(HttpMethod.Put, $"{Api}/leads/{id}", Saved(b =>
+        {
+            b["statusId"] = IdOf(options, "statuses", "Lost"); b["statusReason"] = "Budget cut";
+            b["followUpTime"] = "14:30"; b["productIds"] = new[] { aws }; b["assignedId"] = manager.PublicId;
+        }), pt);
+        timed.Status.ShouldBe(200, timed.Root.ToString());
+        timed.Data.GetProperty("followUpTime").GetString().ShouldBe("14:30");
+        timed.Data.GetProperty("productIds").GetArrayLength().ShouldBe(1);
+        (await Call(HttpMethod.Put, $"{Api}/leads/{id}", Saved(b => b["followUpTime"] = "25:00"), pt)).Status.ShouldBe(400);
+        (await Call(HttpMethod.Put, $"{Api}/leads/{id}", Saved(b => b["productIds"] = new[] { 999999 }), pt)).FirstMessage
+            .ShouldBe("Choose the products from the list");
+
+        // Comments: anyone who sees the lead can post (someone who does not see it gets 404); newest first, paged in the database.
+        (await Call(HttpMethod.Post, $"{Api}/leads/{id}/comments", new { comment = "Hello" }, await TokenAsync(other))).Status.ShouldBe(404);
+        var mt = await TokenAsync(manager);
+        (await Call(HttpMethod.Post, $"{Api}/leads/{id}/comments", new { comment = "  " }, mt)).Status.ShouldBe(400);
+        (await Call(HttpMethod.Post, $"{Api}/leads/{id}/comments", new { comment = "First call done" }, mt)).Status.ShouldBe(201);
+        var posted = await Call(HttpMethod.Post, $"{Api}/leads/{id}/comments", new { comment = "Sent the quote" }, pt);
+        posted.Status.ShouldBe(201, posted.Root.ToString());
+        var comments = (await Call(HttpMethod.Get, $"{Api}/leads/{id}/comments?page=1&pageSize=1", bearer: pt)).Data;
+        comments.GetProperty("totalCount").GetInt32().ShouldBe(2);
+        comments.GetProperty("items")[0].GetProperty("comment").GetString().ShouldBe("Sent the quote");
+        (await Call(HttpMethod.Post, $"{Api}/leads/{Guid.NewGuid()}/comments", new { comment = "x" }, pt)).Status.ShouldBe(404);
+        (await Call(HttpMethod.Get, $"{Api}/leads/{id}/comments")).Status.ShouldBe(401);
+
+        // View All Updates: created, each changed field (as people see it), and the comments; newest first.
+        var updates = (await Call(HttpMethod.Get, $"{Api}/leads/{id}/updates?page=1&pageSize=50", bearer: pt)).Data;
+        var rows = updates.GetProperty("items").EnumerateArray()
+            .Select(u => $"{u.GetProperty("kind").GetString()}|{u.GetProperty("field").GetString()}|{u.GetProperty("oldValue").GetString()}|{u.GetProperty("newValue").GetString()}")
+            .ToList();
+        rows[0].ShouldBe("Comment|||Sent the quote");
+        rows[^1].ShouldStartWith("Created|||LD-");
+        rows.ShouldContain("Changed|Lead status|Open|Lost");
+        rows.ShouldContain("Changed|Junk status reason||Budget cut");
+        rows.ShouldContain("Changed|Follow up time||14:30");
+        rows.ShouldContain(r => r.StartsWith("Changed|Products|") && r.EndsWith("|AWS"));
+        rows.ShouldContain(r => r.StartsWith("Changed|Assigned to|") && r.EndsWith(" Manager"));
+        rows.Count.ShouldBe(8);   // created, status, reason, time, products, assigned, 2 comments
+        updates.GetProperty("items")[0].GetProperty("byName").GetString().ShouldNotBeNullOrEmpty();
     }
 
     [Fact]
@@ -248,8 +363,18 @@ public class LeadsApiTests
         (await Call(HttpMethod.Get, $"{Api}/leads/summary", bearer: mt)).Data.GetProperty("totalLeads").GetInt32().ShouldBeGreaterThanOrEqualTo(4);
     }
 
+    /// <summary>A quotation's document is Signed, then it is approved: it becomes an order. Returns the order (sale).</summary>
+    private async Task<JsonElement> ApproveAsync(JsonElement quote, string token)
+    {
+        var id = quote.GetProperty("id").GetGuid();
+        (await Call(HttpMethod.Put, $"{Api}/order-form/{id}/tracking", new { trackingStatusId = 3 }, token)).Status.ShouldBe(200);
+        var approved = await Call(HttpMethod.Put, $"{Api}/quotations/{id}/status", new { status = "Approved" }, token);
+        approved.Status.ShouldBe(200, approved.Root.ToString());
+        return approved.Data;
+    }
+
     [Fact]
-    public async Task OrderWithNoLead_CreatesAnOpenLeadForTheCompany_AndLinksIt()
+    public async Task QuotationWithNoLead_CreatesAProposalLeadForTheCompany_WonWhenApproved()
     {
         var person = await SalesData.CreateAsync(_fx.Db, "SalesPerson", await SalesData.CreateAsync(_fx.Db));
         var pt = await TokenAsync(person);
@@ -267,25 +392,42 @@ public class LeadsApiTests
             billingSameAsPrimary = true, leadId
         };
 
-        var order = await Call(HttpMethod.Post, $"{Api}/order-form", OrderBody(null), pt);
-        order.Status.ShouldBe(201, order.Root.ToString());
-        var leadNumber = order.Data.GetProperty("leadNumber").GetString()!;
+        // Every order form is saved as a quotation.
+        var quote = await Call(HttpMethod.Post, $"{Api}/order-form", OrderBody(null), pt);
+        quote.Status.ShouldBe(201, quote.Root.ToString());
+        quote.Data.GetProperty("quoteStatus").GetString().ShouldBe("Pending");
+        quote.Data.GetProperty("saleNumber").GetString()!.ShouldStartWith("QT-");
+        var leadNumber = quote.Data.GetProperty("leadNumber").GetString()!;
         leadNumber.ShouldStartWith("LD-");
 
         var leads = (await ListAsync(pt, $"search={Uri.EscapeDataString(companyName)}")).GetProperty("items");
         leads.GetArrayLength().ShouldBe(1);
         var lead = leads[0];
         lead.GetProperty("leadNumber").GetString().ShouldBe(leadNumber);
-        lead.GetProperty("statusCode").GetString().ShouldBe("OPEN");
+        lead.GetProperty("statusCode").GetString().ShouldBe("PROPOSAL");      // a quotation was sent
+        lead.GetProperty("quoteNumber").GetString().ShouldBe(quote.Data.GetProperty("quoteNumber").GetString());
         lead.GetProperty("typeName").GetString().ShouldBe("Self Working");
         lead.GetProperty("clientName").GetString().ShouldBe("Ms. Aditya Pillai");
         lead.GetProperty("clientEmail").GetString().ShouldBe("aditya@example.com");
         lead.GetProperty("generatedById").GetGuid().ShouldBe(person.PublicId);
         lead.GetProperty("assignedId").GetGuid().ShouldBe(person.PublicId);
-        lead.GetProperty("saleNumber").GetString().ShouldBe(order.Data.GetProperty("saleNumber").GetString());
-        lead.GetProperty("canEdit").GetBoolean().ShouldBeTrue();          // the rest is filled in later
+        lead.GetProperty("canEdit").GetBoolean().ShouldBeFalse();         // locked while it has a quotation (comments only)
+        var leadId = lead.GetProperty("id").GetGuid();
+        (await Call(HttpMethod.Put, $"{Api}/leads/{leadId}", new
+        {
+            customerId = company, statusId = 1, typeId = 1, generatedById = person.PublicId, assignedId = person.PublicId,
+            leadDate = DateTime.UtcNow.ToString("yyyy-MM-dd")
+        }, pt)).Status.ShouldBe(400);
+        (await Call(HttpMethod.Get, $"{Api}/leads/{leadId}/updates", bearer: pt)).Data.GetProperty("items").EnumerateArray()
+            .ShouldContain(u => u.GetProperty("kind").GetString() == "Quote" && u.GetProperty("field").GetString() == "Generated");
 
-        // An order made from a lead does not create another one.
+        // Approved: the order, and the lead is Won with it.
+        var order = await ApproveAsync(quote.Data, pt);
+        var won = (await Call(HttpMethod.Get, $"{Api}/leads/{leadId}", bearer: pt)).Data;
+        won.GetProperty("statusCode").GetString().ShouldBe("WON");
+        won.GetProperty("saleNumber").GetString().ShouldBe(order.GetProperty("saleNumber").GetString());
+
+        // A quotation made from a lead does not create another one.
         var picked = await Call(HttpMethod.Post, $"{Api}/order-form", OrderBody(
             (await Call(HttpMethod.Post, $"{Api}/leads", new
             {
@@ -308,7 +450,7 @@ public class LeadsApiTests
     }
 
     [Fact]
-    public async Task NewOrder_FromAWonLead_LinksTheOrderToTheLead()
+    public async Task QuotationFromALead_LinksToTheLead_GenerateQuoteOnlyForProposal_OrderWhenApproved()
     {
         var manager = await SalesData.CreateAsync(_fx.Db);
         var person = await SalesData.CreateAsync(_fx.Db, "SalesPerson", manager);
@@ -318,55 +460,65 @@ public class LeadsApiTests
         var company = await CompanyAsync(pt, Unique("Willow Media "));
         var open = await Call(HttpMethod.Post, $"{Api}/leads", Lead(company, person, assigned, options), pt);
         var id = open.Data.GetProperty("id").GetGuid();
-        open.Data.GetProperty("canOrder").GetBoolean().ShouldBeFalse();     // not Won yet
+        open.Data.GetProperty("canOrder").GetBoolean().ShouldBeFalse();     // Generate Quote is for Proposal leads only
 
-        var won = await Call(HttpMethod.Put, $"{Api}/leads/{id}", Lead(company, person, assigned, options, b => b["statusId"] = IdOf(options, "statuses", "Won")), pt);
-        won.Data.GetProperty("canOrder").GetBoolean().ShouldBeTrue();
-        // The assigned person (another team) may make the order, though they cannot edit the lead.
+        var proposal = await Call(HttpMethod.Put, $"{Api}/leads/{id}", Lead(company, person, assigned, options, b => b["statusId"] = IdOf(options, "statuses", "Proposal")), pt);
+        proposal.Data.GetProperty("canOrder").GetBoolean().ShouldBeTrue();
+        // The assigned person (another team) may make the quotation (picked in the order form), though they cannot edit the lead.
         var at = await TokenAsync(assigned);
-        var forAssigned = (await Call(HttpMethod.Get, $"{Api}/leads/{id}", bearer: at)).Data;
-        forAssigned.GetProperty("canOrder").GetBoolean().ShouldBeTrue();
-        forAssigned.GetProperty("canEdit").GetBoolean().ShouldBeFalse();
+        (await Call(HttpMethod.Get, $"{Api}/leads/{id}", bearer: at)).Data.GetProperty("canEdit").GetBoolean().ShouldBeFalse();
 
-        // An order saved with leadId is linked to the lead.
-        var categoryId = await _fx.Db.ExecuteScalarAsync<long>("INSERT dbo.ProductCategories (Code, Name) OUTPUT INSERTED.Id VALUES (@c, @n)",
-            new[] { TestDb.P("@c", Unique("Cat")), TestDb.P("@n", Unique("Category ")) });
-        var productId = await _fx.Db.ExecuteScalarAsync<long>("INSERT dbo.Products (CategoryId, Code, Name) OUTPUT INSERTED.Id VALUES (@cat, @c, @n)",
-            new[] { TestDb.P("@cat", categoryId), TestDb.P("@c", Unique("Prd")), TestDb.P("@n", Unique("Product ")) });
-        var planId = await _fx.Db.ExecuteScalarAsync<long>(
-            "INSERT dbo.ProductPlans (ProductId, Name, DurationUnit, DurationCount, Price, Cost) OUTPUT INSERTED.Id VALUES (@p, N'Yearly', 'Year', 1, 1000, 600)",
-            new[] { TestDb.P("@p", productId) });
+        var planId = await PlanIdAsync();
         var of = (await Call(HttpMethod.Get, $"{Api}/order-form/options", bearer: at)).Data;
         int Default(string list) => of.GetProperty(list).EnumerateArray().Single(o => o.GetProperty("isDefault").GetBoolean()).GetProperty("id").GetInt32();
-        var order = await Call(HttpMethod.Post, $"{Api}/order-form", new
+        object Body(Guid leadId) => new
         {
             customerId = company, planId, quantity = 1, discountAmount = 0m, startDate = DateTime.UtcNow.ToString("yyyy-MM-dd"), gstPercent = 18m, freeMonths = 0,
             billingFrequencyId = Default("billingFrequencies"), billingMethodId = Default("billingMethods"), paymentMethodId = Default("paymentMethods"),
             paymentTermId = Default("paymentTerms"), currencyId = Default("currencies"),
-            primaryContact = new { name = "Ms. Riya Patel" }, billingSameAsPrimary = true, leadId = id
-        }, at);
-        order.Status.ShouldBe(201, order.Root.ToString());
-        var linked = (await Call(HttpMethod.Get, $"{Api}/leads/{id}", bearer: pt)).Data;
-        linked.GetProperty("saleNumber").GetString().ShouldBe(order.Data.GetProperty("saleNumber").GetString());
-        linked.GetProperty("canOrder").GetBoolean().ShouldBeFalse();
-        // The order form's lead picker only offers leads with no order yet; the Order forms list shows the lead.
-        var leadNumber = linked.GetProperty("leadNumber").GetString()!;
+            primaryContact = new { name = "Ms. Riya Patel" }, billingSameAsPrimary = true, leadId
+        };
+        var quote = await Call(HttpMethod.Post, $"{Api}/order-form", Body(id), at);
+        quote.Status.ShouldBe(201, quote.Root.ToString());
+        var qt = quote.Data.GetProperty("quoteNumber").GetString()!;
+        var waiting = (await Call(HttpMethod.Get, $"{Api}/leads/{id}", bearer: pt)).Data;
+        waiting.GetProperty("quoteNumber").GetString().ShouldBe(qt);
+        waiting.GetProperty("canOrder").GetBoolean().ShouldBeFalse();
+        (await Call(HttpMethod.Get, $"{Api}/leads/{id}/updates", bearer: pt)).Data.GetProperty("items")[0].GetProperty("newValue").GetString().ShouldBe(qt);
+        // The order form's lead picker skips leads with a quotation waiting or an order.
+        var leadNumber = waiting.GetProperty("leadNumber").GetString()!;
         (await ListAsync(pt, $"search={leadNumber}&withoutOrder=true")).GetProperty("totalCount").GetInt32().ShouldBe(0);
         (await ListAsync(pt, $"search={leadNumber}")).GetProperty("totalCount").GetInt32().ShouldBe(1);
+
+        // Signed and approved: the lead's order, shown with the lead in Order forms.
+        var order = await ApproveAsync(quote.Data, at);
+        var linked = (await Call(HttpMethod.Get, $"{Api}/leads/{id}", bearer: pt)).Data;
+        linked.GetProperty("saleNumber").GetString().ShouldBe(order.GetProperty("saleNumber").GetString());
+        linked.GetProperty("statusCode").GetString().ShouldBe("WON");
+        linked.GetProperty("canOrder").GetBoolean().ShouldBeFalse();
         (await Call(HttpMethod.Get, $"{Api}/sales?scope=mine&search={leadNumber}", bearer: at)).Data.GetProperty("items")[0]
             .GetProperty("leadNumber").GetString().ShouldBe(leadNumber);
 
-        // An order can also be made from a lead that is not Won yet (picked in the order form's Lead box).
+        // A quotation for a lead in another status (picked in the Lead box) moves it to Proposal; approved, it is Won.
         var openLead = (await Call(HttpMethod.Post, $"{Api}/leads", Lead(company, person, assigned, options), pt)).Data.GetProperty("id").GetGuid();
-        var second = await Call(HttpMethod.Post, $"{Api}/order-form", new
-        {
-            customerId = company, planId, quantity = 1, discountAmount = 0m, startDate = DateTime.UtcNow.ToString("yyyy-MM-dd"), gstPercent = 18m, freeMonths = 0,
-            billingFrequencyId = Default("billingFrequencies"), billingMethodId = Default("billingMethods"), paymentMethodId = Default("paymentMethods"),
-            paymentTermId = Default("paymentTerms"), currencyId = Default("currencies"),
-            primaryContact = new { name = "Ms. Riya Patel" }, billingSameAsPrimary = true, leadId = openLead
-        }, pt);
+        var second = await Call(HttpMethod.Post, $"{Api}/order-form", Body(openLead), pt);
         second.Status.ShouldBe(201, second.Root.ToString());
-        (await Call(HttpMethod.Get, $"{Api}/leads/{openLead}", bearer: pt)).Data.GetProperty("saleNumber").GetString()
-            .ShouldBe(second.Data.GetProperty("saleNumber").GetString());
+        (await Call(HttpMethod.Get, $"{Api}/leads/{openLead}", bearer: pt)).Data.GetProperty("statusCode").GetString().ShouldBe("PROPOSAL");
+        var secondOrder = await ApproveAsync(second.Data, pt);
+        var madeWon = (await Call(HttpMethod.Get, $"{Api}/leads/{openLead}", bearer: pt)).Data;
+        madeWon.GetProperty("saleNumber").GetString().ShouldBe(secondOrder.GetProperty("saleNumber").GetString());
+        madeWon.GetProperty("statusCode").GetString().ShouldBe("WON");
+        var updates = (await Call(HttpMethod.Get, $"{Api}/leads/{openLead}/updates", bearer: pt)).Data.GetProperty("items").EnumerateArray().ToList();
+        updates.ShouldContain(u => u.GetProperty("field").GetString() == "Lead status" && u.GetProperty("oldValue").GetString() == "Open"
+                                   && u.GetProperty("newValue").GetString() == "Proposal");
+        updates.ShouldContain(u => u.GetProperty("field").GetString() == "Lead status" && u.GetProperty("oldValue").GetString() == "Proposal"
+                                   && u.GetProperty("newValue").GetString() == "Won");
+
+        // Won is final: a lead set to Won (no order yet) keeps its status, and a quotation for it leaves it Won.
+        var wonLead = (await Call(HttpMethod.Post, $"{Api}/leads", Lead(company, person, assigned, options, b => b["statusId"] = IdOf(options, "statuses", "Won")), pt))
+            .Data.GetProperty("id").GetGuid();
+        (await Call(HttpMethod.Put, $"{Api}/leads/{wonLead}", Lead(company, person, assigned, options), pt)).Status.ShouldBe(400);
+        (await Call(HttpMethod.Post, $"{Api}/order-form", Body(wonLead), pt)).Status.ShouldBe(201);
+        (await Call(HttpMethod.Get, $"{Api}/leads/{wonLead}", bearer: pt)).Data.GetProperty("statusCode").GetString().ShouldBe("WON");
     }
 }

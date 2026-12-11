@@ -12,4 +12,5 @@
 storage
 sage.bak
 **/appsettings.Local.json
+**/companyapi-endpoints.json
 **/appsettings.Development.json

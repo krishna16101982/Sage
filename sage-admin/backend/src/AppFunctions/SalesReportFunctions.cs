@@ -60,6 +60,7 @@ namespace SageAdminApi.AppFunctions
                 CategoryName = _row.GetText("CategoryName"),
                 ProductName = _row.GetText("ProductName"),
                 PlanName = _row.GetText("PlanName"),
+                ModuleName = _row.Table.Columns.Contains("ModuleName") ? _row.GetText("ModuleName") : null,
                 SellerId = _row.GetGuid("SellerPublicId"),
                 SellerName = _row.GetText("SellerName"),
                 SellerRole = _row.GetText("SellerRole"),
@@ -86,9 +87,13 @@ namespace SageAdminApi.AppFunctions
                 GstPercent = _row.GetDecimal("GstPercent"),
                 TaxAmount = _row.GetDecimal("TaxAmount"),
                 TotalAmount = _row.GetDecimal("TotalAmount"),
+                OtcAmount = _row.Table.Columns.Contains("OtcAmount") ? _row.GetDecimal("OtcAmount") : 0m,
+                PriceListUnitPrice = _row.Table.Columns.Contains("PriceListUnitPrice") ? _row.GetNullableDecimal("PriceListUnitPrice") : null,
                 FreeMonths = _row.GetInt("FreeMonths"),
                 TrackingCode = _row.Table.Columns.Contains("TrackingCode") ? _row.GetText("TrackingCode") : null,
                 TrackingName = _row.Table.Columns.Contains("TrackingName") ? _row.GetText("TrackingName") : null,
+                QuoteNumber = _row.Table.Columns.Contains("QuoteNumber") ? _row.GetText("QuoteNumber") : null,
+                QuoteStatus = _row.Table.Columns.Contains("QuoteStatus") ? _row.GetText("QuoteStatus") : null,
                 // The single-sale query also returns the order-form details; the list does not.
                 OrderDetails = _row.Table.Columns.Contains("BillingFrequency") && _row.GetText("BillingFrequency") != null
                     ? new AdminOrderDetails
@@ -191,24 +196,27 @@ namespace SageAdminApi.AppFunctions
                 // Same column names as dbo.usp_Sale_AdminGetPaged, so MapSale reads both.
                 StringBuilder _sqlQuery = new StringBuilder();
                 _sqlQuery.Append(" SELECT s.PublicId, s.SaleNumber, cu.PublicId AS CustomerPublicId, cu.Name AS CustomerName, c.Name AS CategoryName, ");
-                _sqlQuery.Append("        p.Name AS ProductName, pl.Name AS PlanName, ");
+                _sqlQuery.Append("        p.Name AS ProductName, pl.Name AS PlanName, pmod.Name AS ModuleName, ");
                 _sqlQuery.Append("        su.PublicId AS SellerPublicId, CONCAT(su.FirstName, N' ', su.LastName) AS SellerName, su.Role AS SellerRole, ");
                 _sqlQuery.Append("        CASE WHEN mg.Id IS NULL THEN NULL ELSE CONCAT(mg.FirstName, N' ', mg.LastName) END AS ManagerName, ");
                 _sqlQuery.Append("        s.Quantity, s.UnitPrice, s.UnitCost, s.ListAmount, s.SaleAmount, s.DiscountAmount, s.CostAmount, ");
                 _sqlQuery.Append("        s.DurationUnit, s.DurationCount, s.StartDate, s.RenewalDate, s.Status, s.Notes, s.CreatedAtUtc, s.CancelledAtUtc, ");
                 _sqlQuery.Append("        CASE WHEN cb.Id IS NULL THEN NULL ELSE CONCAT(cb.FirstName, N' ', cb.LastName) END AS CancelledByName, s.CancelReason, ");
-                _sqlQuery.Append("        s.GstPercent, s.TaxAmount, s.TotalAmount, s.FreeMonths, ");
+                _sqlQuery.Append("        s.GstPercent, s.TaxAmount, s.TotalAmount, s.OtcAmount, ");
+                _sqlQuery.Append("        CASE WHEN s.PriceListUnitPrice <> s.UnitPrice THEN s.PriceListUnitPrice END AS PriceListUnitPrice, s.FreeMonths, ");
                 _sqlQuery.Append("        bf.Name AS BillingFrequency, bm.Name AS BillingMethod, pm.Name AS PaymentMethod, pt.Name AS PaymentTerm, cy.Name AS Currency, ");
                 _sqlQuery.Append("        s.PrimaryContactName, s.PrimaryContactDesignation, s.PrimaryContactEmail, s.PrimaryContactPhone, ");
                 _sqlQuery.Append("        s.BillingContactName, s.BillingContactDesignation, s.BillingContactEmail, s.BillingContactPhone, s.BillToAddress, s.OrderWording, s.PriceFiscalYear, s.PriceSeatRange, ");
                 _sqlQuery.Append("        CASE WHEN s.BillingFrequencyId IS NULL THEN NULL WHEN s.Status = 'Cancelled' THEN 'CANCELLED' ELSE ts.Code END AS TrackingCode, ");
-                _sqlQuery.Append("        CASE WHEN s.BillingFrequencyId IS NULL THEN NULL WHEN s.Status = 'Cancelled' THEN N'Cancelled' ELSE ts.Name END AS TrackingName ");
+                _sqlQuery.Append("        CASE WHEN s.BillingFrequencyId IS NULL THEN NULL WHEN s.Status = 'Cancelled' THEN N'Cancelled' ELSE ts.Name END AS TrackingName, ");
+                _sqlQuery.Append("        s.QuoteNumber, s.QuoteStatus ");
                 _sqlQuery.Append(" FROM dbo.Sales s ");
                 _sqlQuery.Append(" LEFT JOIN dbo.OrderTrackingStatuses ts ON ts.Id = s.TrackingStatusId ");
                 _sqlQuery.Append(" JOIN dbo.Customers cu ON cu.Id = s.CustomerId ");
                 _sqlQuery.Append(" JOIN dbo.ProductCategories c ON c.Id = s.CategoryId ");
                 _sqlQuery.Append(" JOIN dbo.Products p ON p.Id = s.ProductId ");
                 _sqlQuery.Append(" JOIN dbo.ProductPlans pl ON pl.Id = s.PlanId ");
+                _sqlQuery.Append(" LEFT JOIN dbo.ProductModules pmod ON pmod.Id = s.ModuleId ");
                 _sqlQuery.Append(" JOIN dbo.SalesUsers su ON su.Id = s.SalesUserId ");
                 _sqlQuery.Append(" LEFT JOIN dbo.SalesUsers mg ON mg.Id = s.ManagerId ");
                 _sqlQuery.Append(" LEFT JOIN dbo.SalesUsers cb ON cb.Id = s.CancelledBySalesUserId ");
@@ -226,6 +234,33 @@ namespace SageAdminApi.AppFunctions
                 DataRow _row = _dataTable.FirstRow();
                 if (_row == null) return (null, ApplicationCommonFunctions.NotFound("Sale not found.", _methodName));
                 return (MapSale(_row), _functionReturn);
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+            }
+        }
+
+        /// <summary>A sale's log, newest first, a page at a time: quotation generated, tracking status changes, approved / rejected, comments.</summary>
+        public async Task<(PagedResult<AdminSaleUpdateDto> result, IFunctionReturn functionReturn)> GetSaleUpdatesAsync(Guid _id, HttpPaging _paging, CancellationToken _ct = default)
+        {
+            string _methodName = "F:SalesReport:GetSaleUpdates";
+            try
+            {
+                PaginationParams _page = new Pagination().GetPagingParams(_paging ?? new HttpPaging(), new[] { "createdAtUtc" }, "createdAtUtc");
+                SqlParameter _totalCount = IntOut("@TotalCount");
+                (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.QuotationUpdateGetPaged, new[]
+                {
+                    P("@SalePublicId", _id), P("@AsAdmin", true), P("@Offset", _page.Offset), P("@PageSize", _page.PageSize), _totalCount
+                }, _methodName, _ct);
+                if (!_functionReturn.Status) return (null, _functionReturn);
+                List<AdminSaleUpdateDto> _items = _dataTable.MapRows(_row => new AdminSaleUpdateDto
+                {
+                    Id = _row.GetLong("Id"), Kind = _row.GetText("Kind"), OldValue = _row.GetText("OldValue"), NewValue = _row.GetText("NewValue"),
+                    Note = _row.GetText("Note"), ByName = _row.GetText("ByName"), CreatedAtUtc = _row.GetUtc("CreatedAtUtc")
+                });
+                return (new PagedResult<AdminSaleUpdateDto> { Items = _items, Page = _page.Page, PageSize = _page.PageSize, TotalCount = OutInt(_totalCount) }, _functionReturn);
             }
             catch (Exception ex)
             {

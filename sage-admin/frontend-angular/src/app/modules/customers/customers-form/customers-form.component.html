@@ -1,23 +1,131 @@
-<form class="form" (ngSubmit)="submit()">
+<form class="form company-form" (ngSubmit)="submit()">
   @if (error()) { <app-alert kind="error">{{ error() }}</app-alert> }
-  <label class="field-label">Company name
-    <input class="field" name="name" required maxlength="200" [(ngModel)]="name" />
-  </label>
-  <div class="form-grid-2">
-    <label class="field-label">Contact person <input class="field" name="contactPerson" maxlength="150" [(ngModel)]="contactPerson" /></label>
-    <label class="field-label">Phone <input class="field" name="phone" type="tel" inputmode="numeric" maxlength="10" [(ngModel)]="phone" /></label>
-    <label class="field-label">Email <input class="field" name="email" type="email" maxlength="256" [(ngModel)]="email" /></label>
-    <label class="field-label">GSTIN
-      <input class="field" name="gstin" maxlength="15" placeholder="e.g. 27AAPFU0939F1ZV" style="text-transform: uppercase" [(ngModel)]="gstin" />
-    </label>
-  </div>
-  <label class="field-label">Address <textarea class="field" name="address" rows="2" maxlength="500" [(ngModel)]="address"></textarea></label>
-  <div class="form-grid-2">
-    <label class="field-label">City <input class="field" name="city" maxlength="100" [(ngModel)]="city" /></label>
-    <label class="field-label">State <input class="field" name="state" maxlength="100" [(ngModel)]="state" /></label>
-    <label class="field-label">Country <input class="field" name="country" maxlength="100" [(ngModel)]="country" /></label>
-  </div>
-  <p class="hint">Companies are shared with the User Panel. The same GSTIN, or the same name in the same city, cannot be used twice.</p>
+  @let o = options();
+
+  @if (customer()) {
+    <section class="subcard stack-sm">
+      <h3 class="section-title">Account</h3>
+      <div class="cf-grid">
+        <label class="field-label">Company for
+          <select class="field" name="companyForId" [(ngModel)]="companyForId">
+            <option [ngValue]="null">— Select —</option>
+            @for (v of choices(o?.companyFor, companyForId); track v.id) { <option [ngValue]="v.id">{{ label(v) }}</option> }
+          </select>
+        </label>
+        <label class="field-label">Client type
+          <select class="field" name="clientTypeId" [(ngModel)]="clientTypeId">
+            <option [ngValue]="null">— Select —</option>
+            @for (v of choices(o?.clientTypes, clientTypeId); track v.id) { <option [ngValue]="v.id">{{ label(v) }}</option> }
+          </select>
+        </label>
+        <label class="field-label">Distributor (if any)
+          <select class="field" name="distributorId" [(ngModel)]="distributorId">
+            <option [ngValue]="null">— None —</option>
+            @for (v of choices(o?.distributors, distributorId); track v.id) { <option [ngValue]="v.id">{{ label(v) }}</option> }
+          </select>
+        </label>
+        <label class="field-label">Key account manager
+          <select class="field" name="keyAccountManagerId" [(ngModel)]="keyAccountManagerId">
+            <option [ngValue]="null">— Select sales person —</option>
+            @for (v of choices(o?.salesUsers, keyAccountManagerId); track v.id) { <option [ngValue]="v.id">{{ label(v) }}</option> }
+          </select>
+        </label>
+        <label class="field-label">Account manager
+          <select class="field" name="accountManagerId" [(ngModel)]="accountManagerId">
+            <option [ngValue]="null">— Select sales person —</option>
+            @for (v of choices(o?.salesUsers, accountManagerId); track v.id) { <option [ngValue]="v.id">{{ label(v) }}</option> }
+          </select>
+        </label>
+      </div>
+    </section>
+  }
+
+  <section class="subcard stack-sm">
+    <h3 class="section-title">Company's details</h3>
+    <div class="cf-grid">
+      <label class="field-label">Company name <span class="req">*</span>
+        <input class="field" name="name" maxlength="255" [(ngModel)]="name" />
+      </label>
+      <label class="field-label">State <span class="req">*</span> <input class="field" name="state" maxlength="100" [(ngModel)]="state" /></label>
+      <label class="field-label">City <span class="req">*</span> <input class="field" name="city" maxlength="100" [(ngModel)]="city" /></label>
+      <label class="field-label cf-wide">Street address <textarea class="field" name="address" rows="2" maxlength="500" [(ngModel)]="address"></textarea></label>
+      <label class="field-label">Pin code <span class="req">*</span> <input class="field" name="pincode" maxlength="10" inputmode="numeric" [(ngModel)]="pincode" /></label>
+      <label class="field-label">Country <input class="field" name="country" maxlength="100" [(ngModel)]="country" /></label>
+      <label class="field-label">GST no.
+        <input class="field" name="gstin" maxlength="15" placeholder="e.g. 27AAPFU0939F1ZV" style="text-transform: uppercase" [(ngModel)]="gstin" />
+      </label>
+      <label class="field-label">PAN no.
+        <input class="field" name="pan" maxlength="10" placeholder="e.g. AAPFU0939F" style="text-transform: uppercase" [(ngModel)]="pan" />
+      </label>
+      <label class="field-label">CIN no.
+        <input class="field" name="cin" maxlength="21" placeholder="e.g. U72900DL2005PTC123456" style="text-transform: uppercase" [(ngModel)]="cin" />
+      </label>
+      <label class="field-label">TAN no.
+        <input class="field" name="tan" maxlength="10" placeholder="e.g. DELA12345B" style="text-transform: uppercase" [(ngModel)]="tan" />
+      </label>
+      <label class="field-label">Industry <span class="req">*</span>
+        <select class="field" name="industryId" [(ngModel)]="industryId">
+          <option [ngValue]="null">— Select —</option>
+          @for (v of choices(o?.industries, industryId); track v.id) { <option [ngValue]="v.id">{{ label(v) }}</option> }
+        </select>
+      </label>
+      <label class="field-label">Business type <span class="req">*</span>
+        <select class="field" name="businessTypeId" [(ngModel)]="businessTypeId">
+          <option [ngValue]="null">— Select —</option>
+          @for (v of choices(o?.businessTypes, businessTypeId); track v.id) { <option [ngValue]="v.id">{{ label(v) }}</option> }
+        </select>
+      </label>
+      <label class="field-label">Type of customer <span class="req">*</span>
+        <select class="field" name="customerTypeId" [(ngModel)]="customerTypeId">
+          <option [ngValue]="null">— Select —</option>
+          @for (v of choices(o?.customerTypes, customerTypeId); track v.id) { <option [ngValue]="v.id">{{ label(v) }}</option> }
+        </select>
+      </label>
+    </div>
+  </section>
+
+  <section class="subcard stack-sm">
+    <h3 class="section-title">Primary contact / CEO</h3>
+    <div class="cf-grid">
+      <label class="field-label">Name <span class="req">*</span> <input class="field" name="contactPerson" maxlength="50" [(ngModel)]="contactPerson" /></label>
+      <label class="field-label">Email <span class="req">*</span> <input class="field" name="email" type="email" maxlength="256" [(ngModel)]="email" /></label>
+      <label class="field-label">Phone <span class="req">*</span> <input class="field" name="phone" type="tel" inputmode="numeric" maxlength="14" [(ngModel)]="phone" /></label>
+      <label class="field-label">Designation <input class="field" name="contactDesignation" maxlength="100" placeholder="e.g. CEO" [(ngModel)]="contactDesignation" /></label>
+    </div>
+    <label class="cf-monitoring"><input type="radio" name="monitoringContact" value="Primary" [(ngModel)]="monitoringContact" /> Enable this contact for the monitoring (Cacti / Zabbix) login panel</label>
+  </section>
+
+  <section class="subcard stack-sm">
+    <h3 class="section-title">IT contact</h3>
+    <div class="cf-grid">
+      <label class="field-label">Name <span class="req">*</span> <input class="field" name="itContactName" maxlength="50" [(ngModel)]="itContactName" /></label>
+      <label class="field-label">Email <span class="req">*</span> <input class="field" name="itContactEmail" type="email" maxlength="256" [(ngModel)]="itContactEmail" /></label>
+      <label class="field-label">Phone <span class="req">*</span> <input class="field" name="itContactPhone" type="tel" inputmode="numeric" maxlength="14" [(ngModel)]="itContactPhone" /></label>
+    </div>
+    <label class="cf-monitoring"><input type="radio" name="monitoringContact" value="IT" [(ngModel)]="monitoringContact" /> Enable this contact for the monitoring (Cacti / Zabbix) login panel</label>
+  </section>
+
+  <section class="subcard stack-sm">
+    <h3 class="section-title">Finance contact</h3>
+    <label class="checkbox-label"><input type="checkbox" name="financeSameAsIt" [(ngModel)]="financeSameAsIt" /> Same as IT contact</label>
+    <div class="cf-grid">
+      @if (financeSameAsIt) {
+        <label class="field-label">Name <input class="field" name="financeNameSame" [value]="itContactName" disabled /></label>
+        <label class="field-label">Email <input class="field" name="financeEmailSame" [value]="itContactEmail" disabled /></label>
+        <label class="field-label">Phone <input class="field" name="financePhoneSame" [value]="itContactPhone" disabled /></label>
+      } @else {
+        <label class="field-label">Name <input class="field" name="financeContactName" maxlength="50" [(ngModel)]="financeContactName" /></label>
+        <label class="field-label">Email <input class="field" name="financeContactEmail" type="email" maxlength="256" [(ngModel)]="financeContactEmail" /></label>
+        <label class="field-label">Phone <input class="field" name="financeContactPhone" type="tel" inputmode="numeric" maxlength="14" [(ngModel)]="financeContactPhone" /></label>
+      }
+    </div>
+    <label class="cf-monitoring"><input type="radio" name="monitoringContact" value="Finance" [(ngModel)]="monitoringContact" /> Enable this contact for the monitoring (Cacti / Zabbix) login panel</label>
+    @if (monitoringContact) {
+      <button type="button" class="link-button text-sm" style="align-self: flex-start" (click)="monitoringContact = null">No monitoring login for any contact</button>
+    }
+  </section>
+
+  <p class="hint">Companies are shared with the User Panel. The same GSTIN, or the same name in the same city, cannot be used twice. <span class="req">*</span> required.</p>
   <div class="modal-footer">
     <a class="btn btn-secondary" routerLink="/customers/list">Cancel</a>
     <button type="submit" class="btn btn-primary" [disabled]="busy()">{{ busy() ? 'Please wait...' : customer() ? 'Save changes' : 'Add company' }}</button>

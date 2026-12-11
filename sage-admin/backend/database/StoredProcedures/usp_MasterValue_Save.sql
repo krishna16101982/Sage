@@ -1,4 +1,4 @@
--- Admin Panel > Settings > Order form lists: adds (@Id NULL) or changes one master value. Making a value the default
+-- Admin Panel > Settings > Lists (order form and company page): adds (@Id NULL) or changes one master value. Making a value the default
 -- clears the list's previous default in the same transaction. A list always keeps its default: the default cannot be
 -- turned off or made "not default" directly (make another value the default instead).
 -- Raises 50404 (not found), 50409 (same code or name already in the list) or 50400. Returns the value's Id.
@@ -16,8 +16,13 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    IF @MasterType NOT IN ('BillingFrequency', 'BillingMethod', 'PaymentMethod', 'PaymentTerm', 'Currency')
+    IF @MasterType NOT IN ('BillingFrequency', 'BillingMethod', 'PaymentMethod', 'PaymentTerm', 'Currency',
+                           'CompanyFor', 'ClientType', 'Distributor', 'Industry', 'BusinessType', 'CustomerType', 'PaidMonths',
+                           'SolutionArea')
         THROW 50400, 'Unknown list', 1;
+    -- Paid months (DDL 050): the code is the number of months.
+    IF @MasterType = 'PaidMonths' AND (TRY_CAST(@Code AS INT) IS NULL OR TRY_CAST(@Code AS INT) NOT BETWEEN 1 AND 120 OR @Code LIKE '0%')
+        THROW 50400, 'Paid months: the code is the number of months, 1 to 120', 1;
     IF @IsDefault = 1 AND @IsActive = 0
         THROW 50400, 'A default value must be active', 1;
 

@@ -3,12 +3,13 @@ using SageCommonLib.Models.Paging;
 
 namespace SageAdminApi.Models
 {
-    /// <summary>A customer (shared by the User Panel and the Admin Panel).</summary>
-    public class CustomerDto
+    /// <summary>A customer (shared by the User Panel and the Admin Panel), with the company page's extra fields.</summary>
+    public class CustomerDto : SageCommonLib.Models.CompanyDetailsView
     {
         public Guid Id { get; set; }
         public string Name { get; set; } = string.Empty;
         public string ContactPerson { get; set; }
+        public string ContactDesignation { get; set; }
         public string Email { get; set; }
         public string Phone { get; set; }
         public string Gstin { get; set; }
@@ -24,6 +25,19 @@ namespace SageAdminApi.Models
     }
 
     /// <summary>One sale as the Admin Panel sees it (all sellers).</summary>
+    /// <summary>One entry of a sale's log (dbo.QuotationUpdates): Created, Tracking, Status (approved / rejected) or Comment.</summary>
+    public class AdminSaleUpdateDto
+    {
+        public long Id { get; set; }
+        public string Kind { get; set; }
+        public string OldValue { get; set; }
+        public string NewValue { get; set; }
+        /// <summary>Created: the old order number; Status: the order number when approved.</summary>
+        public string Note { get; set; }
+        public string ByName { get; set; }
+        public DateTime CreatedAtUtc { get; set; }
+    }
+
     public class AdminSaleDto
     {
         public Guid Id { get; set; }
@@ -33,6 +47,8 @@ namespace SageAdminApi.Models
         public string CategoryName { get; set; } = string.Empty;
         public string ProductName { get; set; } = string.Empty;
         public string PlanName { get; set; } = string.Empty;
+        /// <summary>Module / Solution of the order (DDL 037), or null.</summary>
+        public string ModuleName { get; set; }
         public Guid SellerId { get; set; }
         public string SellerName { get; set; } = string.Empty;
         /// <summary>SalesPerson or SalesManager.</summary>
@@ -62,10 +78,17 @@ namespace SageAdminApi.Models
         public decimal GstPercent { get; set; }
         public decimal TaxAmount { get; set; }
         public decimal TotalAmount { get; set; }
+        /// <summary>One Time Charge (DDL 049), before GST; in TotalAmount. Single-sale view only (0 in lists).</summary>
+        public decimal OtcAmount { get; set; }
+        /// <summary>The price list's unit price when the seller changed the Sale Price (UnitPrice); null otherwise. Single-sale view only.</summary>
+        public decimal? PriceListUnitPrice { get; set; }
         public int FreeMonths { get; set; }
         /// <summary>Order form tracking status (DRAFT, SENT_DOCUSIGN, SIGNED, CANCELLED) and its name; null for a simple sale.</summary>
         public string TrackingCode { get; set; }
         public string TrackingName { get; set; }
+        /// <summary>The quotation it came from (QT-…), or its status while it is one (Pending / Approved / Rejected).</summary>
+        public string QuoteNumber { get; set; }
+        public string QuoteStatus { get; set; }
         /// <summary>Order-form details (single-sale view only; null when the sale was not made with the order form).</summary>
         public AdminOrderDetails OrderDetails { get; set; }
     }

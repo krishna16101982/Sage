@@ -10,6 +10,7 @@ using Microsoft.Extensions.Options;
 using SageCommonLib.AppFunctions;
 using SageCommonLib.AppFunctions.Interfaces;
 using SageCommonLib.AppValidations;
+using SageCommonLib.CompanyApi;
 using SageCommonLib.Globals;
 using SageCommonLib.Models;
 using SageCommonLib.Models.Interfaces;
@@ -40,10 +41,15 @@ namespace SageUserApi.AppFunctions
         private readonly JwtIssuerOptions _jwtIssuerOptions;
         private readonly AuthSettings _authSettings;
         private readonly IPasswordResetNotifier _passwordResetNotifier;
+        private readonly ICompanyApiClient _companyApi;
+        private readonly ICompanyApiUserLogins _companyApiLogins;
 
         public AuthFunctions(ILoggerFunctions __loggerFunctions, IDatabaseFunctions __databaseFunctions, ITokenFunctions __tokenFunctions,
-            IOptions<JwtIssuerOptions> __jwtIssuerOptions, IOptions<AuthSettings> __authSettings, IPasswordResetNotifier __passwordResetNotifier)
+            IOptions<JwtIssuerOptions> __jwtIssuerOptions, IOptions<AuthSettings> __authSettings, IPasswordResetNotifier __passwordResetNotifier,
+            ICompanyApiClient __companyApi, ICompanyApiUserLogins __companyApiLogins)
         {
+            _companyApi = __companyApi;
+            _companyApiLogins = __companyApiLogins;
             _passwordResetNotifier = __passwordResetNotifier;
             _loggerFunctions = __loggerFunctions;
             _databaseFunctions = __databaseFunctions;
@@ -167,7 +173,73 @@ namespace SageUserApi.AppFunctions
                 new[] { Dt("@now", DateTime.UtcNow), P("@r", _reason), P("@f", _familyId) }, "F:Auth:RevokeFamily", null, _ct));
         }
 
-        private static CurrentSalesUserResponse ToResponse(SalesUser _user) => new CurrentSalesUserResponse
+        private static IFunctionReturn PasswordManagedElsewhere(string _methodName)
+            => FunctionReturn.Fail(Constants.ReturnMessageTypes.AppError, ApplicationConstants.Auth.PasswordManagedByCompanyApi, Constants.HttpStatusCodes.BadRequest, _methodName);
+
+        /// <summary>
+        /// LoginSource = CompanyApi: logs in to i2k2 with what the person typed. ok = i2k2 accepted it and its account is this
+        /// Sage user's (same email). failure = i2k2 could not be asked (not set up / not answering): returned as is.
+        /// </summary>
+        private async Task<(bool ok, CompanyApiLogin login, IFunctionReturn failure)> CheckWithCompanyApiAsync(SalesUser _user, string _identifier,
+            string _password, string _ipAddress, string _userAgent, string _methodName, CancellationToken _ct)
+        {
+            if (!_companyApi.CanLogIn)
+                return (false, null, FunctionReturn.Fail(Constants.ReturnMessageTypes.AppError, ApplicationConstants.Auth.CompanyApiNotSetUp, "503", _methodName));
+            try
+            {
+                CompanyApiLogin _login = await _companyApi.LoginAsAsync(_identifier, _password, _ct);
+                if (_login.Email.Length > 0 && !string.Equals(_login.Email, _user.Email, StringComparison.OrdinalIgnoreCase))
+                {
+                    _loggerFunctions.Warning(_methodName, $"i2k2 user {_login.UserId} signed in, but its email is not sales user {_user.Id}'s email.");
+                    return (false, null, null);
+                }
+                return (true, _login, null);
+            }
+            catch (CompanyApiException ex) when (ex.ResponseCode.HasValue && ex.ResponseCode != 1)
+            {
+                return (false, null, null); // i2k2 refused: wrong email or password
+            }
+            catch (CompanyApiException ex)
+            {
+                _loggerFunctions.Error(_methodName, "i2k2 login failed: " + ex.Message, ex);
+                await RecordAttemptAsync(_user.Id, _identifier, false, "CompanyApiDown", _ipAddress, _userAgent, _ct);
+                return (false, null, FunctionReturn.Fail(Constants.ReturnMessageTypes.AppError, ApplicationConstants.Auth.CompanyApiUnavailable, "503", _methodName));
+            }
+        }
+
+        /// <summary>
+        /// Sign-in through i2k2: saves i2k2's user id on the sales user and brings the name, role and manager in line with
+        /// i2k2's login answer (usp_SalesUser_SyncI2k2; the old values go to the audit log). True when the record changed.
+        /// Never stops the sign-in: a failure is logged and the record stays as it was.
+        /// </summary>
+        private async Task<bool> SyncWithI2k2Async(SalesUser _user, CompanyApiLogin _login, string _ipAddress, string _methodName, CancellationToken _ct)
+        {
+            if (!long.TryParse(_login.UserId, out long _i2k2UserId) || _i2k2UserId <= 0) return false;
+            long.TryParse(_login.ManagerId, out long _managerI2k2Id);
+            try
+            {
+                (IFunctionReturn _sync, System.Data.DataTable _table) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.SalesUserSyncI2k2, new[]
+                {
+                    P("@SalesUserId", _user.Id), P("@I2k2UserId", _i2k2UserId), P("@Name", string.IsNullOrWhiteSpace(_login.Name) ? null : _login.Name.Trim()),
+                    P("@IsManager", _login.IsManager), P("@ManagerI2k2Id", _managerI2k2Id), P("@IpAddress", Truncate(_ipAddress, 45))
+                }, _methodName, _ct);
+                if (!_sync.Status || _table.Rows.Count == 0)
+                {
+                    _loggerFunctions.Warning(_methodName, $"Sales user {_user.Id} was not brought in line with i2k2 user {_i2k2UserId}.");
+                    return false;
+                }
+                string _notes = _table.Rows[0].GetText("Notes");
+                if (!string.IsNullOrEmpty(_notes)) _loggerFunctions.Warning(_methodName, $"Sales user {_user.Id}, i2k2 user {_i2k2UserId}: {_notes}");
+                return _table.Rows[0].GetBool("Changed");
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, $"Sales user {_user.Id} not brought in line with i2k2: {ex.Message}", ex);
+                return false;
+            }
+        }
+
+        private CurrentSalesUserResponse ToResponse(SalesUser _user) => new CurrentSalesUserResponse
         {
             Id = _user.PublicId,
             Username = _user.Username,
@@ -177,7 +249,7 @@ namespace SageUserApi.AppFunctions
             Role = _user.Role,
             IsManager = _user.Role == ApplicationDatabaseConstants.SalesRoles.SalesManager,
             ManagerName = _user.ManagerName,
-            MustChangePassword = _user.MustChangePassword,
+            MustChangePassword = _user.MustChangePassword && !_authSettings.UsesCompanyApi, // with i2k2 the password is changed there
             CanRequestCancellation = _user.CanRequestCancellation && _user.Role == ApplicationDatabaseConstants.SalesRoles.SalesPerson
         };
 
@@ -225,7 +297,22 @@ namespace SageUserApi.AppFunctions
                     await RecordAttemptAsync(_user.Id, _identifier, false, "Locked", _ipAddress, _userAgent, _ct);
                     return (null, FunctionReturn.Fail(Constants.ReturnMessageTypes.AppError, ApplicationConstants.Auth.AccountLocked, Constants.HttpStatusCodes.TooManyRequests, _methodName));
                 }
-                if (!SecurityHash.VerifyHashedPassword(_user.PasswordHash, _password))
+                // AuthSettings:LoginSource: the password is checked by i2k2, or against Sage's own hash.
+                CompanyApiLogin _companyLogin = null;
+                bool _passwordOk;
+                if (_authSettings.UsesCompanyApi)
+                {
+                    (bool _ok, CompanyApiLogin _login, IFunctionReturn _failure) = await CheckWithCompanyApiAsync(_user, _identifier, _password, _ipAddress, _userAgent, _methodName, _ct);
+                    if (_failure != null) return (null, _failure);
+                    _passwordOk = _ok;
+                    _companyLogin = _login;
+                }
+                else
+                {
+                    _passwordOk = SecurityHash.VerifyHashedPassword(_user.PasswordHash, _password);
+                }
+
+                if (!_passwordOk)
                 {
                     EnsureOk(await _databaseFunctions.ExecuteProcedureWriteAsync(SP.SalesUserRecordLogin, new[]
                     {
@@ -236,14 +323,20 @@ namespace SageUserApi.AppFunctions
                     return (null, Unauthorized(ApplicationConstants.Auth.InvalidCredentials, _methodName));
                 }
 
-                bool _rehash = SecurityHash.NeedsRehash(_user.PasswordHash, _authSettings.PasswordHashIterations);
+                bool _rehash = _companyLogin == null && SecurityHash.NeedsRehash(_user.PasswordHash, _authSettings.PasswordHashIterations);
                 EnsureOk(await _databaseFunctions.ExecuteProcedureWriteAsync(SP.SalesUserRecordLogin, new[]
                 {
                     P("@SalesUserId", _user.Id), P("@IsSuccess", true), Dt("@NowUtc", _now),
                     P("@NewPasswordHash", _rehash ? SecurityHash.HashPassword(_password, _authSettings.PasswordHashIterations) : null)
                 }, _methodName, null, _ct));
 
+                // i2k2's user id, name, role and manager saved on the sales user; the token then carries the new role.
+                if (_companyLogin != null && await SyncWithI2k2Async(_user, _companyLogin, _ipAddress, _methodName, _ct))
+                    _user = await GetUserByIdAsync(_user.Id, _ct) ?? _user;
+
                 (string _raw, DateTime _expires) = await CreateRefreshTokenAsync(_user.Id, _ipAddress, _userAgent, _ct);
+                // The i2k2 login_token stays on this server (memory) for the company APIs; it is never sent to the browser.
+                if (_companyLogin != null) _companyApiLogins.Set(_user.Id, _companyLogin);
                 await RecordAttemptAsync(_user.Id, _identifier, true, null, _ipAddress, _userAgent, _ct);
                 return (BuildAuthResult(_user, _raw, _expires), new FunctionReturn { MethodName = _methodName });
             }
@@ -318,9 +411,16 @@ namespace SageUserApi.AppFunctions
             {
                 if (!string.IsNullOrWhiteSpace(_rawRefreshToken))
                 {
-                    Guid _familyId = await _databaseFunctions.ExecuteScalarAsync<Guid>("SELECT FamilyId FROM dbo.SalesUserRefreshTokens WHERE TokenHash = @h",
-                        new[] { P("@h", TokenGenerator.Hash(_rawRefreshToken)) }, _ct);
-                    if (_familyId != Guid.Empty) await RevokeFamilyAsync(_familyId, "logout", _ct);
+                    (IFunctionReturn _read, DataTable _table) = await _databaseFunctions.ExecuteSelectDataTableAsync(
+                        "SELECT FamilyId, SalesUserId FROM dbo.SalesUserRefreshTokens WHERE TokenHash = @h",
+                        new[] { P("@h", TokenGenerator.Hash(_rawRefreshToken)) }, _methodName, _ct);
+                    EnsureRead(_read);
+                    DataRow _row = _table.FirstRow();
+                    if (_row != null)
+                    {
+                        await RevokeFamilyAsync(_row.GetGuid("FamilyId"), "logout", _ct);
+                        _companyApiLogins.Remove(_row.GetLong("SalesUserId")); // the i2k2 login ends with the Sage one
+                    }
                 }
                 return CommonFunctions.AppSuccess(ApplicationConstants.Auth.LoggedOut, _methodName);
             }
@@ -336,6 +436,7 @@ namespace SageUserApi.AppFunctions
             string _methodName = "F:Auth:ChangePassword";
             try
             {
+                if (_authSettings.UsesCompanyApi) return PasswordManagedElsewhere(_methodName);
                 var _errors = new List<string>(ValidationFunctions.CheckPasswordStrength(_params?.NewPassword));
                 if (_params?.NewPassword != _params?.ConfirmPassword) _errors.Add(ApplicationConstants.Auth.PasswordMismatch);
                 if (_errors.Count > 0)
@@ -367,6 +468,7 @@ namespace SageUserApi.AppFunctions
             string _methodName = "F:Auth:ForgotPassword";
             try
             {
+                if (_authSettings.UsesCompanyApi) return PasswordManagedElsewhere(_methodName);
                 string _normalized = (_email ?? string.Empty).Trim();
                 if (ValidationFunctions.IsValidEmail(_normalized))
                 {
@@ -401,6 +503,7 @@ namespace SageUserApi.AppFunctions
             string _methodName = "F:Auth:ResetPassword";
             try
             {
+                if (_authSettings.UsesCompanyApi) return PasswordManagedElsewhere(_methodName);
                 var _errors = new List<string>(ValidationFunctions.CheckPasswordStrength(_params?.NewPassword));
                 if (_params?.NewPassword != _params?.ConfirmPassword) _errors.Add(ApplicationConstants.Auth.PasswordMismatch);
                 if (_errors.Count > 0)

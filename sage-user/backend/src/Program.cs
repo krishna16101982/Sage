@@ -1,3 +1,4 @@
+﻿using SageCommonLib.CompanyApi;
 using System.Linq;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
@@ -38,6 +39,8 @@ namespace SageUserApi
                 {
                     // Optional, git-ignored file for machine-specific secrets (connection string, JWT key).
                     _config.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
+                    // The i2k2 company API's pages and tokens (git-ignored companyapi-endpoints.json).
+                    _config.AddSageCompanyApiEndpoints();
                     _config.AddEnvironmentVariables();
                 })
                 .UseSerilog()

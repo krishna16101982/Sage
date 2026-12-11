@@ -110,6 +110,7 @@ export class LeadDialog implements OnInit {
         this.form.update((f) => ({
           ...f,
           clientName: f.clientName || c.contactPerson || '',
+          clientDesignation: f.clientDesignation || c.contactDesignation || '',
           clientEmail: f.clientEmail || c.email || '',
           clientPhone: f.clientPhone || c.phone || '',
         }));
@@ -161,7 +162,7 @@ export class LeadDialog implements OnInit {
       clientName: text(f.clientName), clientDesignation: text(f.clientDesignation), clientEmail: text(f.clientEmail), clientPhone: text(f.clientPhone),
       secondaryClientName: text(f.secondaryClientName), secondaryClientDesignation: text(f.secondaryClientDesignation),
       secondaryClientEmail: text(f.secondaryClientEmail), secondaryClientPhone: text(f.secondaryClientPhone),
-      productId: f.productId, sourceId: f.sourceId, requirement: text(f.requirement),
+      productIds: f.productId ? [f.productId] : [], sourceId: f.sourceId, requirement: text(f.requirement),
       statusId: f.statusId!, typeId: f.typeId!, generatedById: f.generatedById!, assignedId: f.assignedId!,
       monthlyExpectedRevenue: f.monthlyExpectedRevenue === null || (f.monthlyExpectedRevenue as unknown) === '' ? null : Number(f.monthlyExpectedRevenue),
       billingCycleId: f.billingCycleId, nextFollowUpDate: f.nextFollowUpDate || null, leadDate: f.leadDate,

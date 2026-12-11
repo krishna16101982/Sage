@@ -1,0 +1,25 @@
+<app-modal [title]="(status() === 'Approved' ? 'Approve quotation ' : 'Reject quotation ') + (sale().quoteNumber ?? sale().saleNumber)" (closed)="closed.emit()">
+  <form class="form" (ngSubmit)="submit()">
+    @if (error()) { <app-alert kind="error">{{ error() }}</app-alert> }
+    @if (status() === 'Approved') {
+      <p class="text-sm">
+        The quotation for <strong>{{ sale().customerName }}</strong> becomes an order with an order number, shows in
+        <strong>Order forms</strong>, and its lead becomes <strong>Won</strong>. This cannot be undone.
+      </p>
+    } @else {
+      <p class="text-sm">
+        The quotation is kept as <strong>Rejected</strong> and does not become an order. This cannot be undone; you can
+        generate a new quotation from the lead.
+      </p>
+    }
+    <label class="field-label">Comment (optional)
+      <textarea class="field" name="comment" rows="3" maxlength="2000" [(ngModel)]="comment"></textarea>
+    </label>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" (click)="closed.emit()">Keep it Pending</button>
+      <button type="submit" [class]="status() === 'Approved' ? 'btn btn-primary' : 'btn btn-danger'" [disabled]="busy()">
+        {{ busy() ? 'Please wait...' : status() === 'Approved' ? 'Approve' : 'Reject' }}
+      </button>
+    </div>
+  </form>
+</app-modal>

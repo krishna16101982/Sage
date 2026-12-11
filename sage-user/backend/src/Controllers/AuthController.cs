@@ -65,7 +65,18 @@ namespace SageUserApi.Controllers
 
         #endregion
 
-        /// <summary>Sales user sign-in. Returns the access token and user; sets the refresh-token cookie.</summary>
+        /// <summary>What the sign-in page shows: where the password is checked (AuthSettings:LoginSource) and whether Sage
+        /// offers change / forgot password (not with i2k2).</summary>
+        [HttpGet("options")]
+        [AllowAnonymous]
+        public IActionResult Options() => Ok(_apiResponse.Success(new AuthOptionsResponse
+        {
+            LoginSource = _authSettings.UsesCompanyApi ? ApplicationConstants.LoginSources.CompanyApi : ApplicationConstants.LoginSources.Database,
+            CanChangePassword = !_authSettings.UsesCompanyApi
+        }));
+
+        /// <summary>Sales user sign-in (password checked where AuthSettings:LoginSource says). Returns the access token and
+        /// user; sets the refresh-token cookie.</summary>
         [HttpPost("login")]
         [AllowAnonymous]
         [EnableRateLimiting(ApplicationConstants.Auth.RateLimitPolicy)]

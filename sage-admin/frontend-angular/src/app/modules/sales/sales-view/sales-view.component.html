@@ -2,9 +2,11 @@
   <div class="stack-xs">
     <a class="link-button text-sm" routerLink="/sales/list">← Back to sales</a>
     <div class="row">
-      <h1 class="page-title">Sale {{ sale()?.saleNumber ?? '' }}</h1>
+      <h1 class="page-title">{{ isQuote() ? 'Quotation' : 'Sale' }} {{ sale()?.saleNumber ?? '' }}</h1>
       @if (sale(); as s) {
-        @if (s.status === 'Cancelled') { <span class="badge badge-danger">Cancelled</span> } @else { <span class="badge badge-success">Active</span> }
+        @if (isQuote()) {
+          <span class="badge" [class.badge-warning]="s.quoteStatus === 'Pending'" [class.badge-danger]="s.quoteStatus === 'Rejected'">Quotation {{ s.quoteStatus }}</span>
+        } @else if (s.status === 'Cancelled') { <span class="badge badge-danger">Cancelled</span> } @else { <span class="badge badge-success">Active</span> }
       }
     </div>
   </div>
@@ -13,6 +15,11 @@
   @if (!sale() && !error()) { <p class="text-sm text-muted">Loading...</p> }
 
   @if (sale(); as s) {
+    @if (isQuote()) {
+      <p class="text-sm text-muted">A quotation is not a sale yet: it becomes an order (and counts in Sales) once it is approved in the User Panel.</p>
+    } @else if (s.quoteNumber) {
+      <p class="text-sm text-muted">From quotation {{ s.quoteNumber }}.</p>
+    }
     @if (s.status === 'Cancelled') {
       <app-alert kind="error">
         Cancelled {{ dateTime(s.cancelledAtUtc) }}{{ s.cancelledByName ? ' by ' + s.cancelledByName : '' }}: {{ s.cancelReason }}
@@ -30,7 +37,7 @@
             <span class="hint">{{ s.sellerRole === 'SalesManager' ? ' (manager)' : (s.managerName ? ' (team of ' + s.managerName + ')' : '') }}</span>
           </div>
         </div>
-        <div><span class="text-muted">Product</span><div>{{ s.categoryName }} › {{ s.productName }}</div></div>
+        <div><span class="text-muted">Product</span><div>{{ s.categoryName }} › {{ s.productName }}@if (s.moduleName) { › {{ s.moduleName }} }</div></div>
         <div><span class="text-muted">Plan</span><div>{{ s.planName }}</div></div>
         <div><span class="text-muted">Recorded</span><div>{{ dateTime(s.createdAtUtc) }}</div></div>
         <div><span class="text-muted">Quantity</span><div>{{ s.quantity }}</div></div>
@@ -42,10 +49,18 @@
       <div class="card-body">
         <table class="data-table">
           <tbody>
-            <tr><td>Price per unit (price list at the time of sale)</td><td class="amount">{{ inr(s.unitPrice) }}</td></tr>
+            @if (s.priceListUnitPrice !== null && s.priceListUnitPrice !== undefined) {
+              <tr><td>Price per unit (price list at the time of sale)</td><td class="amount">{{ inr(s.priceListUnitPrice) }}</td></tr>
+              <tr><td>Sale price per unit (changed by the seller)</td><td class="amount">{{ inr(s.unitPrice) }}</td></tr>
+            } @else {
+              <tr><td>Price per unit (price list at the time of sale)</td><td class="amount">{{ inr(s.unitPrice) }}</td></tr>
+            }
             <tr><td>List amount ({{ s.quantity }} × {{ inr(s.unitPrice) }})</td><td class="amount">{{ inr(s.listAmount) }}</td></tr>
             <tr><td>Discount ({{ s.discountPercent }}%)</td><td class="amount">− {{ inr(s.discountAmount) }}</td></tr>
             <tr><td class="font-semibold">Sale amount</td><td class="amount font-semibold">{{ inr(s.saleAmount) }}</td></tr>
+            @if (s.otcAmount) {
+              <tr><td>One time charge (OTC)</td><td class="amount">{{ inr(s.otcAmount) }}</td></tr>
+            }
             @if (s.taxAmount > 0 || s.orderDetails) {
               <tr><td>GST ({{ s.gstPercent }}%)</td><td class="amount">{{ inr(s.taxAmount) }}</td></tr>
               <tr><td class="font-semibold">Order total</td><td class="amount font-semibold">{{ inr(s.totalAmount) }}</td></tr>
@@ -119,5 +134,42 @@
         @if (s.notes) { <div><span class="text-muted">Notes</span><div>{{ s.notes }}</div></div> }
       </div>
     </section>
+
+    @if (updates(); as u) {
+      @if (u.totalCount > 0) {
+        <section class="card">
+          <header class="card-header row">
+            <h2 class="section-title">Updates</h2>
+            <span class="text-sm text-muted">{{ u.totalCount }} in all</span>
+          </header>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>When</th><th>By</th><th>Update</th><th>From</th><th>To</th></tr></thead>
+              <tbody>
+                @for (x of u.items; track x.id) {
+                  <tr>
+                    <td class="date" style="white-space: nowrap">{{ dateTime(x.createdAtUtc) }}</td>
+                    <td>{{ x.byName }}</td>
+                    @switch (x.kind) {
+                      @case ('Comment') { <td class="font-medium">Comment</td><td></td><td style="white-space: pre-wrap; overflow-wrap: anywhere">{{ x.newValue }}</td> }
+                      @case ('Tracking') { <td class="font-medium">Tracking status</td><td>{{ x.oldValue ?? '-' }}</td><td>{{ x.newValue }}</td> }
+                      @case ('Status') {
+                        <td class="font-medium">Quotation status</td><td>{{ x.oldValue ?? '-' }}</td>
+                        <td>{{ x.newValue }}{{ x.note ? ' (order ' + x.note + ')' : '' }}</td>
+                      }
+                      @default { <td class="font-medium">Quotation generated</td><td>{{ x.note ?? '' }}</td><td>{{ x.newValue }}</td> }
+                    }
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          @if (u.totalPages > 1) {
+            <div class="card-body"><app-pagination [page]="u.page" [totalPages]="u.totalPages" [totalCount]="u.totalCount" (pageChange)="loadUpdates($event)" /></div>
+          }
+        </section>
+      }
+    }
+    @if (updatesError()) { <app-alert kind="error">{{ updatesError() }}</app-alert> }
   }
 </div>

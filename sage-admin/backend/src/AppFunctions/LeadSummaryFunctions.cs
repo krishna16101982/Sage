@@ -47,7 +47,7 @@ namespace SageAdminApi.AppFunctions
 
                 (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.LeadSummary, new[]
                 {
-                    P("@ActorSalesUserId", _actorId), P("@Mine", _salesUserId.HasValue)
+                    P("@ActorSalesUserId", _actorId), P("@Mine", _salesUserId.HasValue), P("@SeeAll", !_salesUserId.HasValue)
                 }, _methodName, _ct);
                 if (!_functionReturn.Status) return (null, _functionReturn);
 

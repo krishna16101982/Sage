@@ -21,7 +21,7 @@
           <tr>
             <td class="font-medium">{{ c.name }}</td>
             <td>
-              {{ c.contactPerson ?? '-' }}
+              {{ c.contactPerson ?? '-' }}@if (c.contactDesignation) {<span class="text-muted">, {{ c.contactDesignation }}</span>}
               @if (c.phone || c.email) { <div class="hint">{{ c.phone }}{{ c.phone && c.email ? ' · ' : '' }}{{ c.email }}</div> }
             </td>
             <td class="code">{{ c.gstin ?? '-' }}</td>

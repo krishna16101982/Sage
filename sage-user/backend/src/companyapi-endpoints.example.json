@@ -1,0 +1,51 @@
+{
+  "CompanyApi": {
+    "Endpoints": {
+      "Login": {
+        "Path": "AuthenticationUserLogin.php",
+        "TokenId": "",
+        "TokenPassword": ""
+      },
+      "States": {
+        "Path": "stateDetails.php",
+        "TokenId": "",
+        "TokenPassword": ""
+      },
+      "Cities": {
+        "Path": "cityDetails.php",
+        "TokenId": "",
+        "TokenPassword": ""
+      },
+      "Industries": {
+        "Path": "getIndustry.php",
+        "TokenId": "",
+        "TokenPassword": ""
+      },
+      "CompanySearch": {
+        "Path": "companyDetails.php",
+        "TokenId": "",
+        "TokenPassword": ""
+      },
+      "CompanyDetails": {
+        "Path": "getCompanyListDetails.php",
+        "TokenId": "",
+        "TokenPassword": ""
+      },
+      "CompanyCreate": {
+        "Path": "addCompanyDetails.php",
+        "TokenId": "",
+        "TokenPassword": ""
+      },
+      "CustomerTypes": {
+        "Path": "getcusomettype.php",
+        "TokenId": "",
+        "TokenPassword": ""
+      },
+      "BusinessTypes": {
+        "Path": "getBusinessType.php",
+        "TokenId": "",
+        "TokenPassword": ""
+      }
+    }
+  }
+}

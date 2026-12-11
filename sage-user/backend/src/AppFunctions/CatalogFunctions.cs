@@ -49,21 +49,30 @@ namespace SageUserApi.AppFunctions
             return _rules;
         }
 
-        public async Task<(List<CatalogCategory> catalog, IFunctionReturn functionReturn)> GetCatalogAsync(int? _fiscalYear = null, CancellationToken _ct = default)
+        public async Task<(List<CatalogCategory> catalog, IFunctionReturn functionReturn)> GetCatalogAsync(int? _fiscalYear = null, CancellationToken _ct = default, bool _orderForm = false)
         {
             string _methodName = "F:Catalog:GetCatalog";
             try
             {
-                // Active categories > active products > active plans (a product with no active plan is left out).
+                // Active categories > active products > active plans. For the New order form (_orderForm) a product with no
+                // active plan comes with an empty plan list (shown greyed out), and open-price plans (price 0, no seat
+                // prices: the seller enters the price) are listed. The simple sale page gets neither.
                 StringBuilder _sqlQuery = new StringBuilder();
                 _sqlQuery.Append(" SELECT c.Id AS CategoryId, c.Code AS CategoryCode, c.Name AS CategoryName, ");
-                _sqlQuery.Append("        p.Id AS ProductId, p.Code AS ProductCode, p.Name AS ProductName, p.Description AS ProductDescription, ");
+                _sqlQuery.Append("        p.Id AS ProductId, p.Code AS ProductCode, p.Name AS ProductName, p.Description AS ProductDescription, p.OrderWording AS ProductWording, p.UnitName AS ProductUnitName, ");
+                // Cyber Security products (DDL 054): solution area and distributor ("Disti").
+                _sqlQuery.Append("        sa.Name AS ProductSolutionArea, di.Name AS ProductDistributor, ");
                 _sqlQuery.Append("        pl.Id AS PlanId, pl.Name AS PlanName, pl.Description AS PlanDescription, ");
                 _sqlQuery.Append("        pl.IncludedItemTitle, pl.IncludedItemDescription, pl.IncludedItemQuantity, ");
-                _sqlQuery.Append("        pl.DurationUnit, pl.DurationCount, pl.Price, pl.Cost ");
+                _sqlQuery.Append("        pl.DurationUnit, pl.DurationCount, pl.Price, pl.Cost, pl.IncludedUnits, pl.ExtraUnitPrice, pl.PriceType ");
                 _sqlQuery.Append(" FROM dbo.ProductCategories c ");
                 _sqlQuery.Append(" JOIN dbo.Products p ON p.CategoryId = c.Id AND p.IsActive = 1 ");
-                _sqlQuery.Append(" JOIN dbo.ProductPlans pl ON pl.ProductId = p.Id AND pl.IsActive = 1 ");
+                _sqlQuery.Append(" LEFT JOIN dbo.MasterValues sa ON sa.Id = p.SolutionAreaId ");
+                _sqlQuery.Append(" LEFT JOIN dbo.MasterValues di ON di.Id = p.DistributorId ");
+                _sqlQuery.Append(_orderForm ? " LEFT JOIN " : " JOIN ");
+                _sqlQuery.Append("      dbo.ProductPlans pl ON pl.ProductId = p.Id AND pl.IsActive = 1 ");
+                if (!_orderForm)
+                    _sqlQuery.Append("  AND pl.PriceType IN ('Fixed', 'SeatRanges') ");
                 _sqlQuery.Append(" WHERE c.IsActive = 1 ");
                 _sqlQuery.Append(" ORDER BY c.SortOrder, c.Name, p.SortOrder, p.Name, pl.SortOrder, pl.Name ");
 
@@ -79,7 +88,11 @@ namespace SageUserApi.AppFunctions
                     ProductCode = _row.GetText("ProductCode"),
                     ProductName = _row.GetText("ProductName"),
                     ProductDescription = _row.GetText("ProductDescription"),
-                    Plan = new CatalogPlan
+                    ProductWording = _row.GetText("ProductWording"),
+                    ProductUnitName = _row.GetText("ProductUnitName"),
+                    ProductSolutionArea = _row.GetText("ProductSolutionArea"),
+                    ProductDistributor = _row.GetText("ProductDistributor"),
+                    Plan = _row.IsNull("PlanId") ? null : new CatalogPlan
                     {
                         Id = _row.GetLong("PlanId"),
                         Name = _row.GetText("PlanName"),
@@ -90,7 +103,10 @@ namespace SageUserApi.AppFunctions
                         DurationUnit = _row.GetText("DurationUnit"),
                         DurationCount = _row.GetInt("DurationCount"),
                         Price = _row.GetDecimal("Price"),
-                        Cost = _row.GetDecimal("Cost")
+                        Cost = _row.GetDecimal("Cost"),
+                        IncludedUnits = _row.GetNullableInt("IncludedUnits"),
+                        ExtraUnitPrice = _row.IsNull("ExtraUnitPrice") ? null : _row.GetDecimal("ExtraUnitPrice"),
+                        PriceType = _row.GetText("PriceType") ?? "Fixed"
                     }
                 });
 
@@ -106,11 +122,23 @@ namespace SageUserApi.AppFunctions
                         Code = p.First().ProductCode,
                         Name = p.First().ProductName,
                         Description = p.First().ProductDescription,
-                        Plans = p.Select(x => x.Plan).ToList()
+                        Wording = ReadWording(p.First().ProductWording),
+                        UnitName = p.First().ProductUnitName,
+                        SolutionArea = p.First().ProductSolutionArea,
+                        Distributor = p.First().ProductDistributor,
+                        Plans = p.Where(x => x.Plan != null).Select(x => x.Plan).ToList()
                     }).ToList()
                 }).ToList();
 
-                await AddSeatPricesAsync(_rows.Select(x => x.Plan).ToList(), _fiscalYear, _ct);
+                await AddSeatPricesAsync(_rows.Where(x => x.Plan != null).Select(x => x.Plan).ToList(), _fiscalYear, _ct);
+
+                // Module / Solutions (DDL 037): the active ones of each product, in their order.
+                (IFunctionReturn _moduleRead, DataTable _moduleTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
+                    " SELECT Id, ProductId, Name FROM dbo.ProductModules WHERE IsActive = 1 ORDER BY SortOrder, Name ", null, _methodName, _ct);
+                if (!_moduleRead.Status) return (null, _moduleRead);
+                ILookup<long, CatalogModule> _modules = _moduleTable.MapRows(r => (ProductId: r.GetLong("ProductId"), Module: new CatalogModule { Id = r.GetLong("Id"), Name = r.GetText("Name") }))
+                    .ToLookup(x => x.ProductId, x => x.Module);
+                foreach (CatalogProduct _product in _catalog.SelectMany(c => c.Products)) _product.Modules = _modules[_product.Id].ToList();
                 return (_catalog, _functionReturn);
             }
             catch (Exception ex)
@@ -118,6 +146,16 @@ namespace SageUserApi.AppFunctions
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
                 return (null, ApplicationCommonFunctions.SystemError(_methodName));
             }
+        }
+
+        private static readonly System.Text.Json.JsonSerializerOptions WordingJson = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+
+        /// <summary>A product's own wording JSON (DDL 041), or null when it has none / it cannot be read.</summary>
+        private static OrderWording ReadWording(string _json)
+        {
+            if (string.IsNullOrWhiteSpace(_json)) return null;
+            try { return System.Text.Json.JsonSerializer.Deserialize<OrderWording>(_json, WordingJson); }
+            catch (System.Text.Json.JsonException) { return null; }
         }
 
         /// <summary>
@@ -134,7 +172,7 @@ namespace SageUserApi.AppFunctions
             _sqlQuery.Append(" SELECT @fy AS FiscalYear, pl.Id AS PlanId, sp.MinSeats, sp.MaxSeats, sp.Price, ISNULL(sp.Cost, pl.Cost) AS Cost ");
             _sqlQuery.Append(" FROM dbo.ProductPlans pl ");
             _sqlQuery.Append(" LEFT JOIN dbo.ProductPlanSeatPrices sp ON sp.PlanId = pl.Id AND sp.FiscalYear = @fy ");
-            _sqlQuery.Append(" WHERE pl.IsActive = 1 AND EXISTS (SELECT 1 FROM dbo.ProductPlanSeatPrices x WHERE x.PlanId = pl.Id) ");
+            _sqlQuery.Append(" WHERE pl.IsActive = 1 AND pl.PriceType = 'SeatRanges' ");
             _sqlQuery.Append(" ORDER BY pl.Id, sp.MinSeats ");
 
             (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(_sqlQuery.ToString(), new[] { P("@fiscalYear", _fiscalYear) }, "F:Catalog:SeatPrices", _ct);

@@ -8,6 +8,7 @@ using SageAdminApi.AppFunctions.Interfaces;
 using SageAdminApi.AppValidations;
 using SageAdminApi.Globals;
 using SageAdminApi.Models;
+using SageCommonLib.Models.Paging;
 using SageAdminApi.Models.Filter;
 using SageCommonLib.AppFunctions.Interfaces;
 using SageCommonLib.Models.Interfaces;
@@ -80,6 +81,12 @@ namespace SageAdminApi.Controllers
         [RequirePermission(PermissionConstants.SalesView)]
         public Task<IActionResult> GetSale(Guid id, CancellationToken _ct)
             => RunAsync<AdminSaleDto>("C:Sales:GetSale", () => _salesReportFunctions.GetSaleAsync(id, _ct));
+
+        /// <summary>The sale's log (quotation generated, tracking status changes, approved / rejected, comments), newest first.</summary>
+        [HttpGet("{id:guid}/updates")]
+        [RequirePermission(PermissionConstants.SalesView)]
+        public Task<IActionResult> GetSaleUpdates(Guid id, [FromQuery] HttpPaging _paging, CancellationToken _ct)
+            => RunAsync<PagedResult<AdminSaleUpdateDto>>("C:Sales:GetSaleUpdates", () => _salesReportFunctions.GetSaleUpdatesAsync(id, _paging, _ct));
 
         /// <summary>The order form PDF saved by the User Panel ({SaleNumber}.pdf). download=true saves it; otherwise it opens (preview).</summary>
         [HttpGet("{id:guid}/order-form-pdf")]

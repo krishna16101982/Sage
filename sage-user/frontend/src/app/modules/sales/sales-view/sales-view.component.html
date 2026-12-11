@@ -1,14 +1,17 @@
-<div class="stack max-w-3xl">
+<div class="stack sv-page">
   <div class="stack-xs">
-    <a class="link-button text-sm" [routerLink]="backLink()">← Back to sales</a>
+    <a class="link-button text-sm" [routerLink]="backLink()">{{ isOpenQuote() ? '← Back to quotations' : '← Back to sales' }}</a>
     <div class="row">
-      <h1 class="page-title">Sale {{ sale()?.saleNumber ?? '' }}</h1>
+      <h1 class="page-title">{{ isOpenQuote() ? 'Quotation' : 'Sale' }} {{ sale()?.saleNumber ?? '' }}</h1>
       @if (sale(); as s) {
-        @if (s.status === 'Cancelled') { <span class="badge badge-danger">Cancelled</span> } @else { <span class="badge badge-success">Active</span> }
+        @if (s.status === 'Cancelled') { <span class="badge badge-danger">Cancelled</span> }
+        @else if (s.quoteStatus === 'Pending') { <span class="badge badge-warning">Quotation pending</span> }
+        @else if (s.quoteStatus === 'Rejected') { <span class="badge badge-danger">Quotation rejected</span> }
+        @else { <span class="badge badge-success">Active</span> }
         @if (s.hasPendingCancelRequest) { <span class="badge badge-warning">Cancellation requested</span> }
         <div class="spacer"></div>
         @if (order()?.canEdit) {
-          <a class="btn btn-primary" [routerLink]="['/sales', s.id, 'edit']">Edit order</a>
+          <a class="btn btn-primary" [routerLink]="['/sales', s.id, 'edit']">{{ isOpenQuote() ? 'Edit quotation' : s.quoteStatus === 'Approved' ? 'Add comment' : 'Edit order' }}</a>
         }
         @if (canCancel()) {
           <button type="button" class="btn btn-danger" (click)="dialog.set('cancel')">Cancel sale</button>
@@ -25,6 +28,10 @@
   @if (!sale() && !error()) { <p class="text-sm text-muted">Loading...</p> }
 
   @if (sale(); as s) {
+    <!-- Left: the sale; right (quotations and order forms): Comments and UPDATES, as on Lead Records > Edit lead. -->
+    <div [class.sv-layout]="s.quoteStatus || s.hasOrderForm">
+    <div class="stack">
+
     <!-- Cancellation request waiting: the manager decides; the sales person waits. -->
     @if (pendingRequest(); as r) {
       <section class="card accent-orange">
@@ -63,7 +70,7 @@
       <div class="card-body form-grid-2 text-sm">
         <div><span class="text-muted">Company</span><div class="font-medium">{{ s.customerName }}</div></div>
         <div><span class="text-muted">Sales person</span><div>{{ s.sellerName }}</div></div>
-        <div><span class="text-muted">Product</span><div>{{ s.categoryName }} › {{ s.productName }}</div></div>
+        <div><span class="text-muted">Product</span><div>{{ s.categoryName }} › {{ s.productName }}@if (s.moduleName) { › {{ s.moduleName }} }</div></div>
         <div><span class="text-muted">Plan</span><div>{{ s.planName }}</div></div>
         <div><span class="text-muted">Recorded</span><div>{{ dateTime(s.createdAtUtc) }}</div></div>
         <div><span class="text-muted">Quantity</span><div>{{ s.quantity }}</div></div>
@@ -105,6 +112,9 @@
             <table class="data-table">
               <tbody>
                 <tr><td>Sale amount</td><td class="amount">{{ inr(s.saleAmount) }}</td></tr>
+                @if (o.otcAmount > 0) {
+                  <tr><td>One time charge (OTC)</td><td class="amount">{{ inr(o.otcAmount) }}</td></tr>
+                }
                 <tr><td>GST ({{ o.gstPercent }}%)</td><td class="amount">{{ inr(o.taxAmount) }}</td></tr>
                 <tr><td class="font-semibold">Order total</td><td class="amount font-semibold">{{ inr(o.totalAmount) }}</td></tr>
               </tbody>
@@ -159,6 +169,18 @@
         @if (s.notes) { <div><span class="text-muted">Notes</span><div>{{ s.notes }}</div></div> }
       </div>
     </section>
+
+    </div>
+    @if (s.quoteStatus || s.hasOrderForm) {
+      <div class="stack">
+      <!-- Quotation status (Approve / Reject) above the comments. -->
+      @if (s.quoteStatus) {
+        <app-quotation-panel [sale]="s" (changed)="quoteDecided($event)" />
+      }
+      <app-sale-comments [saleId]="s.id" [name]="(s.quoteStatus === 'Approved' || !s.quoteStatus ? 'sale ' : 'quotation ') + s.saleNumber" [refresh]="logVersion()" />
+      </div>
+    }
+    </div>
 
     @if (dialog(); as mode) {
       <app-sales-cancel-modal [sale]="s" [mode]="mode" (closed)="dialog.set(null)" (done)="finished($event)" />

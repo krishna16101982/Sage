@@ -91,6 +91,9 @@ public class OrderFormApiTests
         Names("paymentMethods").ShouldBe(new[] { "Invoice", "Credit card", "Bank transfer" });
         Names("paymentTerms").Take(5).ShouldBe(new[] { "Immediate", "Net 15", "Net 30", "Net 45", "Net 60" });
         Names("currencies").ShouldBe(new[] { "INR", "USD", "GBP", "EUR" });
+        // Paid months come from the database list (code = months).
+        Names("paidMonths").ShouldBe(new[] { "1 month", "3 months (Quarterly)", "6 months (Half Yearly)", "12 months", "24 months", "36 months" });
+        res.Data.GetProperty("paidMonths").EnumerateArray().Select(o => o.GetProperty("code").GetString()).ShouldBe(new[] { "1", "3", "6", "12", "24", "36" });
         (await Call(HttpMethod.Get, $"{Api}/order-form/options")).Status.ShouldBe(401);
     }
 
@@ -106,7 +109,7 @@ public class OrderFormApiTests
 
         var res = await Call(HttpMethod.Post, $"{Api}/order-form", Order(customer, plan, options), token);
         res.Status.ShouldBe(201, res.Root.ToString());
-        res.FirstMessage.ShouldBe("Order saved.");
+        res.FirstMessage.ShouldStartWith("Quotation QT-");       // every order form is saved as a quotation first
         var sale = res.Data;
         // Same price-list rules as a simple sale: 11 x 1000 = 11000, discount 1100 -> 9900.
         sale.GetProperty("listAmount").GetDecimal().ShouldBe(11000m);
@@ -145,6 +148,53 @@ public class OrderFormApiTests
     }
 
     [Fact]
+    public async Task I2k2SignIn_KeepsThePocWithTheOrder_TheI2k2Manager_ElseTheSignedInUser_NeverTheSageManager()
+    {
+        // The seller has a Sage manager; with i2k2 sign-in that manager is not the POC.
+        var manager = await SalesData.CreateAsync(_fx.Db);
+        var person = await SalesData.CreateAsync(_fx.Db, "SalesPerson", manager);
+        string email = $"{person.Username}@sales.example.com";
+        var sageToken = await TokenAsync(person);
+        var options = (await Call(HttpMethod.Get, $"{Api}/order-form/options", bearer: sageToken)).Data;
+        var plan = await PlanAsync();
+        var customer = await CustomerAsync(sageToken);
+
+        // Sage sign-in: nothing kept (the PDF shows the Sage manager, as before).
+        var sageOrder = await Call(HttpMethod.Post, $"{Api}/order-form", Order(customer, plan, options), sageToken);
+        sageOrder.Status.ShouldBe(201, sageOrder.Root.ToString());
+        (await PocOf(sageOrder.Data.GetProperty("id").GetGuid())).ShouldBe((null, null));
+
+        var stub = new I2k2Stub();
+        await using var factory = I2k2Stub.Factory(_fx, stub);
+        async Task<Guid> OrderThroughI2k2(string loginAnswer)
+        {
+            stub.Reply = (page, _) => (System.Net.HttpStatusCode.OK, loginAnswer);
+            var c = I2k2Stub.Client(factory);
+            var login = await UserHttp.LoginAsync(c, email, "i2k2-password");
+            login.Status.ShouldBe(200, login.Root.ToString());
+            var res = await UserHttp.SendAsync(c, HttpMethod.Post, $"{Api}/order-form", Order(customer, plan, options), login.AccessToken);
+            res.Status.ShouldBe(201, res.Root.ToString());
+            return res.Data.GetProperty("id").GetGuid();
+        }
+
+        // i2k2 gives no manager (manager_id 0): the signed-in user's own i2k2 name and email.
+        var own = await OrderThroughI2k2(I2k2Stub.LoginSuccess(email));
+        (await PocOf(own)).ShouldBe(("testapi2", email));
+
+        // i2k2 gives the manager: the manager.
+        var withManager = await OrderThroughI2k2(I2k2Stub.LoginSuccess(email).Replace(
+            "\"manager_id\":\"0\"", "\"manager_id\":\"12\",\"manager_name\":\"Neha Kapoor\",\"manager_email\":\"neha.kapoor@i2k2.example.com\""));
+        (await PocOf(withManager)).ShouldBe(("Neha Kapoor", "neha.kapoor@i2k2.example.com"));
+    }
+
+    private async Task<(string?, string?)> PocOf(Guid saleId)
+    {
+        string? name = await _fx.Db.ExecuteScalarAsync<string>("SELECT PocName FROM dbo.Sales WHERE PublicId = @id", new[] { TestDb.P("@id", saleId) });
+        string? email = await _fx.Db.ExecuteScalarAsync<string>("SELECT PocEmail FROM dbo.Sales WHERE PublicId = @id", new[] { TestDb.P("@id", saleId) });
+        return (name, email);
+    }
+
+    [Fact]
     public async Task SeatPricedPlan_CatalogHasThisYearsRanges_AndTheOrderUsesTheRangeForTheSeats()
     {
         var token = await TokenAsync(await SalesData.CreateAsync(_fx.Db));
@@ -158,7 +208,7 @@ public class OrderFormApiTests
         // This year: 1-9 at 111578, 10-19 at 107116 (cost 90000), 20+ at 100000. Last year is ignored.
         await _fx.Db.ExecuteNonQueryAsync(
             "INSERT dbo.ProductPlanSeatPrices (PlanId, FiscalYear, MinSeats, MaxSeats, Price, Cost) VALUES " +
-            "(@p, @fy, 1, 9, 111578, NULL), (@p, @fy, 10, 19, 107116, 90000), (@p, @fy, 20, NULL, 100000, NULL), (@p, @fy - 1, 1, NULL, 5, NULL)",
+            "(@p, @fy, 1, 9, 111578, NULL), (@p, @fy, 10, 19, 107116, 90000), (@p, @fy, 20, NULL, 100000, NULL), (@p, @fy - 1, 1, NULL, 5, NULL); UPDATE dbo.ProductPlans SET PriceType = 'SeatRanges' WHERE Id = @p",
             new[] { TestDb.P("@p", plan), TestDb.P("@fy", fy) });
 
         var catalogPlan = (await Call(HttpMethod.Get, $"{Api}/catalog", bearer: token)).Data.EnumerateArray()
@@ -211,7 +261,7 @@ public class OrderFormApiTests
         word.Content.Headers.ContentType!.MediaType.ShouldBe(WordType);
         word.Content.Headers.ContentDisposition!.FileName!.Trim('"').ShouldBe(saleNumber + ".docx");
         string text = WordText(await word.Content.ReadAsByteArrayAsync());
-        text.ShouldContain("Order form for:");
+        text.ShouldContain("Quotation for:");                    // not approved yet
         text.ShouldContain("Estimated Order Total (INR):");
         text.ShouldContain("Custom note for this order only.");
     }
@@ -285,6 +335,12 @@ public class OrderFormApiTests
                                          "Term: 13 months", "Sales Navigator Team Link Extend Seat", "After 5% Discount", "1,121.00",
                                          "I acknowledge and confirm.", "1 free month.", "Thank you." })
             text.ShouldContain(expected);
+        text.ShouldNotContain("One Time Charge");
+
+        // A One Time Charge gets its own line before the tax.
+        using var withOtc = await Post("?format=word&download=true", Preview(b => b["otcAmount"] = 500m), token);
+        withOtc.StatusCode.ShouldBe(System.Net.HttpStatusCode.OK, await withOtc.Content.ReadAsStringAsync());
+        WordText(await withOtc.Content.ReadAsByteArrayAsync()).ShouldContain("One Time Charge (OTC):");
 
         // Wrong values are refused; signed out is refused; nothing was saved.
         using var noCompany = await Post("?format=pdf", Preview(b => b["customerName"] = " "), token);
@@ -294,6 +350,204 @@ public class OrderFormApiTests
         (await Post("?format=pdf", Preview(b => b["quantity"] = 0), token)).StatusCode.ShouldBe(System.Net.HttpStatusCode.BadRequest);
         (await Post("?format=pdf", Preview(), null)).StatusCode.ShouldBe(System.Net.HttpStatusCode.Unauthorized);
         (await _fx.Db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.Sales")).ShouldBe(salesBefore);
+    }
+
+    /// <summary>A valid 1 x 1 PNG (transparent), used as an uploaded product logo.</summary>
+    private static readonly byte[] TinyPng = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=");
+
+    [Fact]
+    public async Task ProductWithModules_NeedsAModule_ShowsIt_AndPrintsTheUploadedLogo()
+    {
+        var token = await TokenAsync(await SalesData.CreateAsync(_fx.Db));
+        var options = (await Call(HttpMethod.Get, $"{Api}/order-form/options", bearer: token)).Data;
+        var plan = await PlanAsync();
+        long product = await _fx.Db.ExecuteScalarAsync<long>("SELECT ProductId FROM dbo.ProductPlans WHERE Id = @id", new[] { TestDb.P("@id", plan) });
+        long it = await _fx.Db.ExecuteScalarAsync<long>("INSERT dbo.ProductModules (ProductId, Name, SortOrder) OUTPUT INSERTED.Id VALUES (@p, N'IT Service', 1)", new[] { TestDb.P("@p", product) });
+        long off = await _fx.Db.ExecuteScalarAsync<long>("INSERT dbo.ProductModules (ProductId, Name, SortOrder, IsActive) OUTPUT INSERTED.Id VALUES (@p, N'Old module', 2, 0)", new[] { TestDb.P("@p", product) });
+        // The Admin Panel saves the logo as a file in the logo folder and its path in the database (DDL 044).
+        Directory.CreateDirectory(UserApiFixture.LogosPath);
+        File.WriteAllBytes(Path.Combine(UserApiFixture.LogosPath, $"product-{product}.png"), TinyPng);
+        await _fx.Db.ExecuteNonQueryAsync("UPDATE dbo.Products SET LogoPath = @path, Logo = NULL, LogoUpdatedAtUtc = SYSUTCDATETIME() WHERE Id = @p",
+            new[] { TestDb.P("@path", $"product-{product}.png"), TestDb.P("@p", product) });
+        static bool HasTheLogo(DocumentFormat.OpenXml.Packaging.WordprocessingDocument doc) => doc.MainDocumentPart!.ImageParts.Any(ip =>
+        {
+            using var stream = ip.GetStream();
+            using var copy = new MemoryStream();
+            stream.CopyTo(copy);
+            return copy.ToArray().SequenceEqual(TinyPng);
+        });
+
+        // The catalog lists the active modules of the product.
+        var catalogProduct = (await Call(HttpMethod.Get, $"{Api}/catalog", bearer: token)).Data.EnumerateArray()
+            .SelectMany(c => c.GetProperty("products").EnumerateArray()).Single(p => p.GetProperty("id").GetInt64() == product);
+        catalogProduct.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("name").GetString()).ShouldBe(new[] { "IT Service" });
+
+        var customer = await CustomerAsync(token);
+        var noModule = await Call(HttpMethod.Post, $"{Api}/order-form", Order(customer, plan, options), token);
+        noModule.Status.ShouldBe(400);
+        noModule.FirstMessage.ShouldBe("Choose the module");
+        (await Call(HttpMethod.Post, $"{Api}/order-form", Order(customer, plan, options, b => b["moduleId"] = off), token)).Status.ShouldBe(400);
+
+        var res = await Call(HttpMethod.Post, $"{Api}/order-form", Order(customer, plan, options, b => b["moduleId"] = it), token);
+        res.Status.ShouldBe(201, res.Root.ToString());
+        var saleId = res.Data.GetProperty("id").GetGuid();
+        var details = (await Call(HttpMethod.Get, $"{Api}/order-form/{saleId}", bearer: token)).Data;
+        details.GetProperty("moduleId").GetInt64().ShouldBe(it);
+        details.GetProperty("moduleName").GetString().ShouldBe("IT Service");
+        (await Call(HttpMethod.Get, $"{Api}/sales/{saleId}", bearer: token)).Data.GetProperty("moduleName").GetString().ShouldBe("IT Service");
+
+        // PDF and Word of the saved order, with the uploaded logo.
+        async Task<byte[]> Get(string url)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            using var response = await _fx.CreateClient().SendAsync(request);
+            response.StatusCode.ShouldBe(System.Net.HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+            return await response.Content.ReadAsByteArrayAsync();
+        }
+        System.Text.Encoding.ASCII.GetString(await Get($"{Api}/order-form/{saleId}/pdf?download=true"), 0, 5).ShouldBe("%PDF-");
+        using (var doc = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(new MemoryStream(await Get($"{Api}/order-form/{saleId}/word")), false))
+            HasTheLogo(doc).ShouldBeTrue();
+
+        // The unsaved form's preview prints the module's product logo too.
+        using var preview = new HttpRequestMessage(HttpMethod.Post, $"{Api}/order-form/preview?format=word&download=true")
+        {
+            Content = JsonContent.Create(Preview(b => { b["productId"] = product; b["moduleId"] = it; b["productCode"] = "nothing-on-disk"; }))
+        };
+        preview.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        using var previewResponse = await _fx.CreateClient().SendAsync(preview);
+        previewResponse.StatusCode.ShouldBe(System.Net.HttpStatusCode.OK, await previewResponse.Content.ReadAsStringAsync());
+        using (var doc = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(new MemoryStream(await previewResponse.Content.ReadAsByteArrayAsync()), false))
+            HasTheLogo(doc).ShouldBeTrue();
+
+        // A path whose file is missing prints no logo but still makes the document.
+        File.Delete(Path.Combine(UserApiFixture.LogosPath, $"product-{product}.png"));
+        using (var doc = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(new MemoryStream(await Get($"{Api}/order-form/{saleId}/word")), false))
+            HasTheLogo(doc).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task OpenPricePlan_TakesTheSellersPrice_AndIsOnlyOnTheOrderForm()
+    {
+        var token = await TokenAsync(await SalesData.CreateAsync(_fx.Db));
+        var options = (await Call(HttpMethod.Get, $"{Api}/order-form/options", bearer: token)).Data;
+        var plan = await PlanAsync(price: 0m, cost: 0m);   // no fixed price: the seller enters it
+        await _fx.Db.ExecuteNonQueryAsync("UPDATE dbo.ProductPlans SET PriceType = 'Open' WHERE Id = @id", new[] { TestDb.P("@id", plan) });
+
+        IEnumerable<long> Plans(ApiResult r) => r.Data.EnumerateArray().SelectMany(c => c.GetProperty("products").EnumerateArray())
+            .SelectMany(p => p.GetProperty("plans").EnumerateArray()).Select(p => p.GetProperty("id").GetInt64());
+        Plans(await Call(HttpMethod.Get, $"{Api}/catalog", bearer: token)).ShouldNotContain(plan);              // the simple sale page cannot take a price
+        Plans(await Call(HttpMethod.Get, $"{Api}/catalog?orderForm=true", bearer: token)).ShouldContain(plan);
+
+        var customer = await CustomerAsync(token);
+        var noPrice = await Call(HttpMethod.Post, $"{Api}/order-form", Order(customer, plan, options, b => b["discountAmount"] = 0m), token);
+        noPrice.Status.ShouldBe(400);
+        noPrice.FirstMessage.ShouldBe("Enter the unit price: this plan has no fixed price");
+
+        // 11 seats x 500 for one year (a 1-year plan): list 5500, discount 500 -> 5000.
+        var res = await Call(HttpMethod.Post, $"{Api}/order-form", Order(customer, plan, options, b => { b["unitPrice"] = 500m; b["discountAmount"] = 500m; }), token);
+        res.Status.ShouldBe(201, res.Root.ToString());
+        res.Data.GetProperty("unitPrice").GetDecimal().ShouldBe(500m);
+        res.Data.GetProperty("listAmount").GetDecimal().ShouldBe(5500m);
+        res.Data.GetProperty("saleAmount").GetDecimal().ShouldBe(5000m);
+
+        // Editing: a new price is taken; without one the edit is refused.
+        var saleId = res.Data.GetProperty("id").GetGuid();
+        var edited = await Call(HttpMethod.Put, $"{Api}/order-form/{saleId}", Order(customer, plan, options, b => { b["unitPrice"] = 600m; b["discountAmount"] = 0m; }), token);
+        edited.Status.ShouldBe(200, edited.Root.ToString());
+        edited.Data.GetProperty("listAmount").GetDecimal().ShouldBe(6600m);
+        (await Call(HttpMethod.Put, $"{Api}/order-form/{saleId}", Order(customer, plan, options, b => b["discountAmount"] = 0m), token)).Status.ShouldBe(400);
+
+        // A plan with a fixed price ignores a price sent by the page.
+        var fixedPlan = await PlanAsync(price: 1000m, cost: 600m);
+        var fixedRes = await Call(HttpMethod.Post, $"{Api}/order-form", Order(await CustomerAsync(token), fixedPlan, options, b => { b["unitPrice"] = 1m; b["discountAmount"] = 0m; }), token);
+        fixedRes.Status.ShouldBe(201, fixedRes.Root.ToString());
+        fixedRes.Data.GetProperty("listAmount").GetDecimal().ShouldBe(11000m);
+    }
+
+    [Fact]
+    public async Task BasePlusExtraPlan_PricesTheFirstUnitsAsABlock_AndExtraUnitsEach()
+    {
+        var token = await TokenAsync(await SalesData.CreateAsync(_fx.Db));
+        var options = (await Call(HttpMethod.Get, $"{Api}/order-form/options", bearer: token)).Data;
+        // greytHR Growth: Rs. 4,495 a month for the first 50 employees + Rs. 85 a month for each additional one.
+        var plan = await PlanAsync(price: 4495m, cost: 3000m);
+        await _fx.Db.ExecuteNonQueryAsync("UPDATE dbo.ProductPlans SET DurationUnit = 'Month', IncludedUnits = 50, ExtraUnitPrice = 85, ExtraUnitCost = 40, PriceType = 'BasePlusExtra' WHERE Id = @id",
+            new[] { TestDb.P("@id", plan) });
+
+        IEnumerable<JsonElement> Plans(ApiResult r) => r.Data.EnumerateArray().SelectMany(c => c.GetProperty("products").EnumerateArray()).SelectMany(p => p.GetProperty("plans").EnumerateArray());
+        Plans(await Call(HttpMethod.Get, $"{Api}/catalog", bearer: token)).Select(p => p.GetProperty("id").GetInt64()).ShouldNotContain(plan);  // the simple sale page
+        var catalogPlan = Plans(await Call(HttpMethod.Get, $"{Api}/catalog?orderForm=true", bearer: token)).Single(p => p.GetProperty("id").GetInt64() == plan);
+        catalogPlan.GetProperty("includedUnits").GetInt32().ShouldBe(50);
+        catalogPlan.GetProperty("extraUnitPrice").GetDecimal().ShouldBe(85m);
+
+        var customer = await CustomerAsync(token);
+        // 70 employees, 12 months: (4495 + 20 x 85) x 12 = 74,340.
+        var res = await Call(HttpMethod.Post, $"{Api}/order-form", Order(customer, plan, options, b =>
+        {
+            b["quantity"] = 70; b["discountAmount"] = 0m; b["durationUnit"] = "Month"; b["durationCount"] = 12; b["freeMonths"] = 0;
+        }), token);
+        res.Status.ShouldBe(201, res.Root.ToString());
+        res.Data.GetProperty("listAmount").GetDecimal().ShouldBe(74340m);
+        res.Data.GetProperty("saleAmount").GetDecimal().ShouldBe(74340m);
+        res.Data.GetProperty("unitPrice").GetDecimal().ShouldBe(1062m);      // 74,340 / 70
+        var saleId = res.Data.GetProperty("id").GetGuid();
+        (await _fx.Db.ExecuteScalarAsync<string>("SELECT PriceNote FROM dbo.Sales WHERE PublicId = @id", new[] { TestDb.P("@id", saleId) }))
+            .ShouldBe("Rs. 4,495 for the first 50 + Rs. 85 per additional seat (20 additional), per month x 12");
+        (await _fx.Db.ExecuteScalarAsync<decimal>("SELECT CostAmount FROM dbo.Sales WHERE PublicId = @id", new[] { TestDb.P("@id", saleId) }))
+            .ShouldBe((3000m + 20 * 40m) * 12);
+
+        // 30 employees: only the base price.
+        var small = await Call(HttpMethod.Put, $"{Api}/order-form/{saleId}", Order(customer, plan, options, b =>
+        {
+            b["quantity"] = 30; b["discountAmount"] = 0m; b["durationUnit"] = "Month"; b["durationCount"] = 12; b["freeMonths"] = 0;
+        }), token);
+        small.Status.ShouldBe(200, small.Root.ToString());
+        small.Data.GetProperty("listAmount").GetDecimal().ShouldBe(53940m);   // 4495 x 12
+        (await _fx.Db.ExecuteScalarAsync<string>("SELECT PriceNote FROM dbo.Sales WHERE PublicId = @id", new[] { TestDb.P("@id", saleId) }))
+            .ShouldBe("Rs. 4,495 for the first 50 + Rs. 85 per additional seat, per month x 12");
+    }
+
+    [Fact]
+    public async Task Catalog_CarriesTheProductsOwnWording()
+    {
+        var token = await TokenAsync(await SalesData.CreateAsync(_fx.Db));
+        var plan = await PlanAsync();
+        long product = await _fx.Db.ExecuteScalarAsync<long>("SELECT ProductId FROM dbo.ProductPlans WHERE Id = @id", new[] { TestDb.P("@id", plan) });
+        await _fx.Db.ExecuteNonQueryAsync("UPDATE dbo.Products SET OrderWording = @w WHERE Id = @p",
+            new[] { TestDb.P("@w", "{\"signatureClauses\":\"Own clause one.\\nOwn clause two.\",\"footer\":\"Own footer\"}"), TestDb.P("@p", product) });
+
+        JsonElement Product(ApiResult r) => r.Data.EnumerateArray().SelectMany(c => c.GetProperty("products").EnumerateArray()).Single(p => p.GetProperty("id").GetInt64() == product);
+        var withWording = Product(await Call(HttpMethod.Get, $"{Api}/catalog?orderForm=true", bearer: token));
+        withWording.GetProperty("wording").GetProperty("signatureClauses").GetString().ShouldBe("Own clause one.\nOwn clause two.");
+        withWording.GetProperty("wording").GetProperty("footer").GetString().ShouldBe("Own footer");
+        withWording.GetProperty("wording").GetProperty("orderNotes").ValueKind.ShouldBe(JsonValueKind.Null);   // the general text is used
+
+        // A product without its own wording.
+        var plain = await PlanAsync();
+        long plainProduct = await _fx.Db.ExecuteScalarAsync<long>("SELECT ProductId FROM dbo.ProductPlans WHERE Id = @id", new[] { TestDb.P("@id", plain) });
+        (await Call(HttpMethod.Get, $"{Api}/catalog?orderForm=true", bearer: token)).Data.EnumerateArray().SelectMany(c => c.GetProperty("products").EnumerateArray())
+            .Single(p => p.GetProperty("id").GetInt64() == plainProduct).GetProperty("wording").ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task Catalog_ListsProductsWithoutPlans_OnlyWhenAsked()
+    {
+        var token = await TokenAsync(await SalesData.CreateAsync(_fx.Db));
+        var plan = await PlanAsync();
+        long category = await _fx.Db.ExecuteScalarAsync<long>(
+            "SELECT p.CategoryId FROM dbo.ProductPlans pl JOIN dbo.Products p ON p.Id = pl.ProductId WHERE pl.Id = @id", new[] { TestDb.P("@id", plan) });
+        long empty = await _fx.Db.ExecuteScalarAsync<long>("INSERT dbo.Products (CategoryId, Code, Name) OUTPUT INSERTED.Id VALUES (@c, @code, N'Zoho no plans')",
+            new[] { TestDb.P("@c", category), TestDb.P("@code", Unique("Zoho")) });
+
+        IEnumerable<JsonElement> Products(ApiResult r) => r.Data.EnumerateArray().Where(c => c.GetProperty("id").GetInt64() == category).SelectMany(c => c.GetProperty("products").EnumerateArray());
+
+        // The old sale page's catalog: only what can be sold.
+        Products(await Call(HttpMethod.Get, $"{Api}/catalog", bearer: token)).Select(p => p.GetProperty("id").GetInt64()).ShouldNotContain(empty);
+        // The order form's: the product too, with no plans (shown greyed out).
+        var withEmpty = Products(await Call(HttpMethod.Get, $"{Api}/catalog?orderForm=true", bearer: token)).ToList();
+        withEmpty.Single(p => p.GetProperty("id").GetInt64() == empty).GetProperty("plans").GetArrayLength().ShouldBe(0);
+        withEmpty.Count(p => p.GetProperty("plans").GetArrayLength() > 0).ShouldBe(1);
     }
 
     [Fact]
@@ -322,6 +576,87 @@ public class OrderFormApiTests
     }
 
     [Fact]
+    public async Task PaidMonths_OneThreeOrSix_PriceAYearlyPlanForThatPartOfTheYear()
+    {
+        var token = await TokenAsync(await SalesData.CreateAsync(_fx.Db));
+        var options = (await Call(HttpMethod.Get, $"{Api}/order-form/options", bearer: token)).Data;
+        var plan = await PlanAsync(price: 1200m, cost: 600m);
+        var customer = await CustomerAsync(token);
+        var start = DateOnly.FromDateTime(DateTime.UtcNow);
+
+        // 1 month, 3 months (one quarter), 6 months (half yearly) of a 1200-a-year plan: 100, 300, 600 per seat.
+        foreach (var (unit, count, unitPrice, months) in new[] { ("Month", 1, 100m, 1), ("Quarter", 1, 300m, 3), ("Month", 6, 600m, 6) })
+        {
+            var res = await Call(HttpMethod.Post, $"{Api}/order-form", Order(customer, plan, options, b =>
+            {
+                b["durationUnit"] = unit; b["durationCount"] = count; b["discountAmount"] = 0m; b["freeMonths"] = 0;
+            }), token);
+            res.Status.ShouldBe(201, res.Root.ToString());
+            res.Data.GetProperty("unitPrice").GetDecimal().ShouldBe(unitPrice, unit + count);
+            res.Data.GetProperty("listAmount").GetDecimal().ShouldBe(unitPrice * 11, unit + count);
+            res.Data.GetProperty("renewalDate").GetString().ShouldBe(start.AddMonths(months).ToString("yyyy-MM-dd"));
+        }
+    }
+
+    [Fact]
+    public async Task SalePrice_ReplacesTheUnitPriceInEveryAmount_AndTheOtcIsTaxedWithIt()
+    {
+        var person = await SalesData.CreateAsync(_fx.Db);
+        var token = await TokenAsync(person);
+        var options = (await Call(HttpMethod.Get, $"{Api}/order-form/options", bearer: token)).Data;
+        var plan = await PlanAsync(price: 1000m, cost: 600m);
+        var customer = await CustomerAsync(token);
+
+        // Unit price 1000 a year, Sale price 800: 11 x 800 = 8800, 10% off (880) -> 7920; OTC 5000;
+        // GST 18% on 7920 + 5000 = 2325.60; total 7920 + 5000 + 2325.60 = 15245.60.
+        var res = await Call(HttpMethod.Post, $"{Api}/order-form", Order(customer, plan, options, b =>
+        {
+            b["salePrice"] = 800m; b["discountAmount"] = 880m; b["otcAmount"] = 5000m;
+        }), token);
+        res.Status.ShouldBe(201, res.Root.ToString());
+        var id = res.Data.GetProperty("id").GetGuid();
+        res.Data.GetProperty("unitPrice").GetDecimal().ShouldBe(800m);
+        res.Data.GetProperty("listAmount").GetDecimal().ShouldBe(8800m);
+        res.Data.GetProperty("discountAmount").GetDecimal().ShouldBe(880m);
+        res.Data.GetProperty("saleAmount").GetDecimal().ShouldBe(7920m);
+        var d = (await Call(HttpMethod.Get, $"{Api}/order-form/{id}", bearer: token)).Data;
+        d.GetProperty("priceListUnitPrice").GetDecimal().ShouldBe(1000m);   // shown only
+        d.GetProperty("otcAmount").GetDecimal().ShouldBe(5000m);
+        d.GetProperty("taxAmount").GetDecimal().ShouldBe(2325.60m);
+        d.GetProperty("totalAmount").GetDecimal().ShouldBe(15245.60m);
+
+        // Edit: the Sale price is per plan term like the Unit price (2 years = x2), no discount, no OTC.
+        var edited = await Call(HttpMethod.Put, $"{Api}/order-form/{id}", Order(customer, plan, options, b =>
+        {
+            b["salePrice"] = 800m; b["discountAmount"] = 0m; b["otcAmount"] = 0m; b["durationUnit"] = "Year"; b["durationCount"] = 2;
+        }), token);
+        edited.Status.ShouldBe(200, edited.Root.ToString());
+        edited.Data.GetProperty("unitPrice").GetDecimal().ShouldBe(1600m);
+        edited.Data.GetProperty("listAmount").GetDecimal().ShouldBe(17600m);
+        d = (await Call(HttpMethod.Get, $"{Api}/order-form/{id}", bearer: token)).Data;
+        d.GetProperty("priceListUnitPrice").GetDecimal().ShouldBe(2000m);
+        d.GetProperty("otcAmount").GetDecimal().ShouldBe(0m);
+        d.GetProperty("totalAmount").GetDecimal().ShouldBe(20768m);           // 17600 + 18%
+
+        // Without a Sale price the price list's applies again.
+        edited = await Call(HttpMethod.Put, $"{Api}/order-form/{id}", Order(customer, plan, options, b => b["discountAmount"] = 0m), token);
+        edited.Status.ShouldBe(200, edited.Root.ToString());
+        edited.Data.GetProperty("unitPrice").GetDecimal().ShouldBe(1000m);
+        (await Call(HttpMethod.Get, $"{Api}/order-form/{id}", bearer: token)).Data.GetProperty("priceListUnitPrice").GetDecimal().ShouldBe(1000m);
+
+        // Never 0: a Sale price of 0, a discount that leaves nothing, a negative OTC.
+        int Count() => _fx.Db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.Sales WHERE SalesUserId = @u", new[] { TestDb.P("@u", person.Id) }).Result;
+        var zero = await Call(HttpMethod.Post, $"{Api}/order-form", Order(customer, plan, options, b => b["salePrice"] = 0m), token);
+        zero.Status.ShouldBe(400);
+        zero.FirstMessage.ShouldBe("The sale price must be more than 0.");
+        var nothingLeft = await Call(HttpMethod.Post, $"{Api}/order-form", Order(customer, plan, options, b => b["discountAmount"] = 11000m), token);
+        nothingLeft.Status.ShouldBe(400);
+        nothingLeft.FirstMessage.ShouldBe("The amount after the discount must be more than 0");
+        (await Call(HttpMethod.Post, $"{Api}/order-form", Order(customer, plan, options, b => b["otcAmount"] = -1m), token)).Status.ShouldBe(400);
+        Count().ShouldBe(1);
+    }
+
+    [Fact]
     public async Task FreeMonthNote_IsDropped_WithoutFreeMonths()
     {
         var token = await TokenAsync(await SalesData.CreateAsync(_fx.Db));
@@ -347,8 +682,8 @@ public class OrderFormApiTests
         var pdfPath = Path.Combine(UserApiFixture.OrderFormsPath, saleNumber, saleNumber + ".pdf");
         var pdfBefore = await File.ReadAllBytesAsync(pdfPath);
 
-        // The list and the details say it can be edited.
-        var listed = (await Call(HttpMethod.Get, $"{Api}/sales?scope=mine", bearer: token)).Data.GetProperty("items").EnumerateArray()
+        // The list (a quotation until approved) and the details say it can be edited.
+        var listed = (await Call(HttpMethod.Get, $"{Api}/sales?scope=mine&quotes=true", bearer: token)).Data.GetProperty("items").EnumerateArray()
             .Single(s => s.GetProperty("id").GetGuid() == id);
         listed.GetProperty("hasOrderForm").GetBoolean().ShouldBeTrue();
         var before = (await Call(HttpMethod.Get, $"{Api}/order-form/{id}", bearer: token)).Data;
@@ -368,7 +703,7 @@ public class OrderFormApiTests
             b["primaryContact"] = new { name = "Ms. Priya Shah", email = "priya@example.com", phone = "+91 98765-43210" };
         }), managerToken);
         edited.Status.ShouldBe(200, edited.Root.ToString());
-        edited.FirstMessage.ShouldBe("Order updated.");
+        edited.FirstMessage.ShouldBe("Quotation updated.");
         var sale = edited.Data;
         sale.GetProperty("id").GetGuid().ShouldBe(id);
         sale.GetProperty("saleNumber").GetString().ShouldBe(saleNumber);
@@ -467,7 +802,7 @@ public class OrderFormApiTests
         // Last year 1-9 at 100 / 10+ at 90; this year 1-9 at 200 / 10+ at 180.
         await _fx.Db.ExecuteNonQueryAsync(
             "INSERT dbo.ProductPlanSeatPrices (PlanId, FiscalYear, MinSeats, MaxSeats, Price, Cost) VALUES " +
-            "(@p, @fy - 1, 1, 9, 100, NULL), (@p, @fy - 1, 10, NULL, 90, NULL), (@p, @fy, 1, 9, 200, NULL), (@p, @fy, 10, NULL, 180, NULL)",
+            "(@p, @fy - 1, 1, 9, 100, NULL), (@p, @fy - 1, 10, NULL, 90, NULL), (@p, @fy, 1, 9, 200, NULL), (@p, @fy, 10, NULL, 180, NULL); UPDATE dbo.ProductPlans SET PriceType = 'SeatRanges' WHERE Id = @p",
             new[] { TestDb.P("@p", plan), TestDb.P("@fy", fy) });
         var customer = await CustomerAsync(token);
         var created = await Call(HttpMethod.Post, $"{Api}/order-form", Order(customer, plan, options, b => { b["quantity"] = 5; b["discountAmount"] = 0m; }), token);
@@ -515,19 +850,23 @@ public class OrderFormApiTests
         created.Status.ShouldBe(201, created.Root.ToString());
         created.Data.GetProperty("trackingCode").GetString().ShouldBe("SIGNED");
         var id = created.Data.GetProperty("id").GetGuid();
-        var listed = (await Call(HttpMethod.Get, $"{Api}/sales?scope=mine", bearer: token)).Data.GetProperty("items").EnumerateArray()
-            .Single(s => s.GetProperty("id").GetGuid() == id);
-        listed.GetProperty("trackingName").GetString().ShouldBe("Signed");
-        listed.GetProperty("totalAmount").GetDecimal().ShouldBe(11682m);     // 9900 + 18% GST
-        listed.GetProperty("freeMonths").GetInt32().ShouldBe(2);
-
-        // Changed from the list; the details show it too.
+        // Changed from the list while it is a quotation; the details show it too.
         var sent = await Call(HttpMethod.Put, $"{Api}/order-form/{id}/tracking", new { trackingStatusId = 2 }, token);
         sent.Status.ShouldBe(200, sent.Root.ToString());
         sent.Data.GetProperty("trackingCode").GetString().ShouldBe("SENT_DOCUSIGN");
         (await Call(HttpMethod.Get, $"{Api}/order-form/{id}", bearer: token)).Data.GetProperty("trackingStatusId").GetInt32().ShouldBe(2);
         // Someone else's order: not found.
         (await Call(HttpMethod.Put, $"{Api}/order-form/{id}/tracking", new { trackingStatusId = 3 }, await TokenAsync(await SalesData.CreateAsync(_fx.Db)))).Status.ShouldBe(404);
+
+        // Signed: the quotation is approved and is an order from now on; it stays Signed.
+        (await Call(HttpMethod.Put, $"{Api}/order-form/{id}/tracking", new { trackingStatusId = 3 }, token)).Status.ShouldBe(200);
+        (await Call(HttpMethod.Put, $"{Api}/quotations/{id}/status", new { status = "Approved" }, token)).Status.ShouldBe(200);
+        var listed = (await Call(HttpMethod.Get, $"{Api}/sales?scope=mine", bearer: token)).Data.GetProperty("items").EnumerateArray()
+            .Single(s => s.GetProperty("id").GetGuid() == id);
+        listed.GetProperty("trackingName").GetString().ShouldBe("Signed");
+        listed.GetProperty("totalAmount").GetDecimal().ShouldBe(11682m);     // 9900 + 18% GST
+        listed.GetProperty("freeMonths").GetInt32().ShouldBe(2);
+        (await Call(HttpMethod.Put, $"{Api}/order-form/{id}/tracking", new { trackingStatusId = 2 }, token)).Status.ShouldBe(400);
 
         // Cancelled: a sales person their manager did not allow is refused, and nothing changes.
         (await Call(HttpMethod.Put, $"{Api}/order-form/{id}/tracking", new { trackingStatusId = 4, reason = "Customer backed out" }, token)).Status.ShouldBe(403);
@@ -541,13 +880,14 @@ public class OrderFormApiTests
         requested.Data.GetProperty("status").GetString().ShouldBe("Active");
         requested.Data.GetProperty("hasPendingCancelRequest").GetBoolean().ShouldBeTrue();
 
-        // A manager choosing Cancelled while editing saves the changes and cancels the sale.
+        // An approved quotation (an order) cannot be edited any more; a manager choosing Cancelled cancels the sale.
         var other = await Call(HttpMethod.Post, $"{Api}/order-form", Order(customer, plan, options), mt);
         var otherId = other.Data.GetProperty("id").GetGuid();
-        var editedAndCancelled = await Call(HttpMethod.Put, $"{Api}/order-form/{otherId}",
-            Order(customer, plan, options, b => { b["quantity"] = 4; b["trackingStatusId"] = 4; b["cancelReason"] = "Duplicate order"; }), mt);
+        (await Call(HttpMethod.Put, $"{Api}/order-form/{otherId}/tracking", new { trackingStatusId = 3 }, mt)).Status.ShouldBe(200);
+        (await Call(HttpMethod.Put, $"{Api}/quotations/{otherId}/status", new { status = "Approved" }, mt)).Status.ShouldBe(200);
+        (await Call(HttpMethod.Put, $"{Api}/order-form/{otherId}", Order(customer, plan, options, b => b["quantity"] = 4), mt)).Status.ShouldBe(400);
+        var editedAndCancelled = await Call(HttpMethod.Put, $"{Api}/order-form/{otherId}/tracking", new { trackingStatusId = 4, reason = "Duplicate order" }, mt);
         editedAndCancelled.Status.ShouldBe(200, editedAndCancelled.Root.ToString());
-        editedAndCancelled.Data.GetProperty("quantity").GetInt32().ShouldBe(4);
         editedAndCancelled.Data.GetProperty("status").GetString().ShouldBe("Cancelled");
         editedAndCancelled.Data.GetProperty("trackingCode").GetString().ShouldBe("CANCELLED");
         editedAndCancelled.Data.GetProperty("cancelReason").GetString().ShouldBe("Duplicate order");

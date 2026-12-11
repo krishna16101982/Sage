@@ -7,7 +7,8 @@
     </div>
   </div>
   <p class="hint">
-    The Product, Lead Source and Billing Cycle drop-downs of the User Panel's lead form come from these lists. A value
+    The Product, Lead Source and Billing Cycle drop-downs of the User Panel's lead form come from these lists. Each product
+    has a product category: the lead form asks for the category first and lists only its products. A value
     already used by leads can be turned off (it stays on those leads) but not removed. Lead status and lead type are fixed.
     @if (!canEdit) { You can view the lists; changing them needs the Settings · Edit permission. }
   </p>
@@ -34,7 +35,9 @@
                 <ng-container *ngTemplateOutlet="editRow" />
               } @else {
                 <tr>
-                  <td class="font-medium">{{ v.name }}</td>
+                  <td class="font-medium">{{ v.name }}
+                    @if (list.list === 'Product') { <div class="hint">{{ v.categoryName ?? 'No category' }}</div> }
+                  </td>
                   <td class="amount">{{ v.sortOrder }}</td>
                   <td>@if (v.isActive) { <span class="badge badge-success">On</span> } @else { <span class="badge">Off</span> }</td>
                   <td class="amount">{{ v.usedBy }}</td>
@@ -57,7 +60,15 @@
   <ng-template #editRow>
     @if (draft(); as d) {
       <tr>
-        <td><input class="field" name="name" maxlength="100" placeholder="Name" [ngModel]="d.name" (ngModelChange)="setDraft('name', $event)" /></td>
+        <td>
+          <input class="field" name="name" maxlength="100" placeholder="Name" [ngModel]="d.name" (ngModelChange)="setDraft('name', $event)" />
+          @if (d.list === 'Product') {
+            <select class="field mt-1" name="categoryId" aria-label="Category" [ngModel]="d.categoryId ?? null" (ngModelChange)="setDraft('categoryId', $event)">
+              <option [ngValue]="null">— No category —</option>
+              @for (c of categories(); track c.id) { <option [ngValue]="c.id">{{ c.name }}{{ c.isActive ? '' : ' (inactive)' }}</option> }
+            </select>
+          }
+        </td>
         <td><input class="field" name="sortOrder" type="number" min="0" max="10000" [ngModel]="d.sortOrder" (ngModelChange)="setDraft('sortOrder', $event)" /></td>
         <td><label class="checkbox-label"><input type="checkbox" name="isActive" [ngModel]="d.isActive" (ngModelChange)="setDraft('isActive', $event)" /> On</label></td>
         <td colspan="2" class="amount">

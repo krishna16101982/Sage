@@ -1,38 +1,211 @@
-<form class="form" (ngSubmit)="submit()">
+<form class="form company-form" (ngSubmit)="submit()">
   @if (error()) { <app-alert kind="error">{{ error() }}</app-alert> }
-  <label class="field-label">Company name
-    @if (customer()) {
-      <input class="field" name="name" [value]="name" disabled title="The company name cannot be changed" />
-    } @else {
-      <input class="field" name="name" required maxlength="200" [(ngModel)]="name" />
+  @if (i2k2()) {
+    @for (w of i2k2Lists()?.warnings ?? []; track w) { <app-alert kind="error">{{ w }}</app-alert> }
+  }
+  @if (i2k2() && (i2k2ListsFailed() || i2k2Lists()?.warnings?.length)) {
+    <button type="button" class="btn btn-secondary" style="align-self: flex-start" [disabled]="i2k2Loading()" (click)="retryI2k2Lists()">
+      {{ i2k2Loading() ? 'Loading from i2k2...' : 'Try loading the i2k2 lists again' }}
+    </button>
+  }
+  @let o = options();
+  @let ro = readOnly();
+
+  @if (customer()) {
+    <section class="subcard stack-sm">
+      <h3 class="section-title">Account</h3>
+      <div class="cf-grid">
+        <label class="field-label">Company for
+          <select class="field" name="companyForId" [disabled]="ro" [(ngModel)]="companyForId">
+            <option [ngValue]="null">— Select —</option>
+            @for (v of choices(o?.companyFor, companyForId); track v.id) { <option [ngValue]="v.id">{{ label(v) }}</option> }
+          </select>
+        </label>
+        <label class="field-label">Client type
+          <select class="field" name="clientTypeId" [disabled]="ro" [(ngModel)]="clientTypeId">
+            <option [ngValue]="null">— Select —</option>
+            @for (v of choices(o?.clientTypes, clientTypeId); track v.id) { <option [ngValue]="v.id">{{ label(v) }}</option> }
+          </select>
+        </label>
+        <label class="field-label">Distributor (if any)
+          <select class="field" name="distributorId" [disabled]="ro" [(ngModel)]="distributorId">
+            <option [ngValue]="null">— None —</option>
+            @for (v of choices(o?.distributors, distributorId); track v.id) { <option [ngValue]="v.id">{{ label(v) }}</option> }
+          </select>
+        </label>
+        <label class="field-label">Key account manager
+          <select class="field" name="keyAccountManagerId" [disabled]="ro" [(ngModel)]="keyAccountManagerId">
+            <option [ngValue]="null">— Select sales person —</option>
+            @for (v of choices(o?.salesUsers, keyAccountManagerId); track v.id) { <option [ngValue]="v.id">{{ label(v) }}</option> }
+          </select>
+        </label>
+        <label class="field-label">Account manager
+          <select class="field" name="accountManagerId" [disabled]="ro" [(ngModel)]="accountManagerId">
+            <option [ngValue]="null">— Select sales person —</option>
+            @for (v of choices(o?.salesUsers, accountManagerId); track v.id) { <option [ngValue]="v.id">{{ label(v) }}</option> }
+          </select>
+        </label>
+      </div>
+    </section>
+  }
+
+  <section class="subcard stack-sm">
+    <h3 class="section-title">Company's details</h3>
+    <div class="cf-grid">
+      <label class="field-label">Company name <span class="req">*</span>
+        @if (customer()) {
+          <input class="field" name="name" [value]="name" disabled title="The company name cannot be changed" />
+        } @else {
+          <input class="field" name="name" maxlength="255" [(ngModel)]="name" />
+        }
+      </label>
+      @if (i2k2()) {
+        @let l = i2k2Lists();
+        <label class="field-label">State <span class="req">*</span>
+          <select class="field" name="i2k2StateId" [(ngModel)]="i2k2StateId" (ngModelChange)="onI2k2StateChange()">
+            <option [ngValue]="null">{{ l ? '— Select —' : i2k2Wait() }}</option>
+            @for (v of l?.states ?? []; track v.id) { <option [ngValue]="v.id">{{ v.name }}</option> }
+          </select>
+        </label>
+        <label class="field-label">City <span class="req">*</span>
+          <select class="field" name="i2k2CityId" [disabled]="!i2k2StateId" [(ngModel)]="i2k2CityId">
+            <option [ngValue]="null">{{ !i2k2StateId ? 'Choose the state first' : i2k2Loading() ? 'Loading from i2k2...' : '— Select —' }}</option>
+            @for (v of i2k2Cities(); track v.id) { <option [ngValue]="v.id">{{ v.name }}</option> }
+          </select>
+        </label>
+      } @else {
+        <label class="field-label">State <span class="req">*</span> <input class="field" name="state" maxlength="100" [disabled]="ro" [(ngModel)]="state" /></label>
+        <label class="field-label">City <span class="req">*</span> <input class="field" name="city" maxlength="100" [disabled]="ro" [(ngModel)]="city" /></label>
+      }
+      <label class="field-label cf-wide">Street address <textarea class="field" name="address" rows="2" maxlength="500" [disabled]="ro" [(ngModel)]="address"></textarea></label>
+      <label class="field-label">Pin code <span class="req">*</span> <input class="field" name="pincode" [attr.maxlength]="isIndia() ? 6 : 10" inputmode="numeric" [disabled]="ro" [class.cf-invalid]="!!fieldError('pincode')" (input)="typed($event, 'pincode')" [(ngModel)]="pincode" />
+        @if (fieldError('pincode'); as e) { <span class="cf-error">{{ e }}</span> }</label>
+      <label class="field-label">Country <input class="field" name="country" maxlength="100" [disabled]="ro" [(ngModel)]="country" /></label>
+      <!-- Not asked when the company is added through i2k2 (its add API has no such fields). -->
+      @if (!i2k2()) {
+        <label class="field-label">GST no.
+          <input class="field" name="gstin" maxlength="15" placeholder="e.g. 27AAPFU0939F1ZV" style="text-transform: uppercase" [disabled]="ro" [(ngModel)]="gstin" />
+        </label>
+        <label class="field-label">PAN no.
+          <input class="field" name="pan" maxlength="10" placeholder="e.g. AAPFU0939F" style="text-transform: uppercase" [disabled]="ro" [(ngModel)]="pan" />
+        </label>
+        <label class="field-label">CIN no.
+          <input class="field" name="cin" maxlength="21" placeholder="e.g. U72900DL2005PTC123456" style="text-transform: uppercase" [disabled]="ro" [(ngModel)]="cin" />
+        </label>
+        <label class="field-label">TAN no.
+          <input class="field" name="tan" maxlength="10" placeholder="e.g. DELA12345B" style="text-transform: uppercase" [disabled]="ro" [(ngModel)]="tan" />
+        </label>
+      }
+      @if (i2k2()) {
+        @let l = i2k2Lists();
+        <label class="field-label">Industry <span class="req">*</span>
+          <select class="field" name="i2k2IndustryId" [(ngModel)]="i2k2IndustryId">
+            <option [ngValue]="null">{{ !l ? i2k2Wait() : l.industries.length ? '— Select —' : 'Not available from i2k2' }}</option>
+            @for (v of l?.industries ?? []; track v.id) { <option [ngValue]="v.id">{{ v.name }}</option> }
+          </select>
+        </label>
+        <label class="field-label">Business type @if (l?.businessTypes?.length) { <span class="req">*</span> }
+          <select class="field" name="i2k2BusinessTypeId" [disabled]="!l?.businessTypes?.length" [(ngModel)]="i2k2BusinessTypeId">
+            <option [ngValue]="null">{{ !l ? i2k2Wait() : l.businessTypes.length ? '— Select —' : 'Not available from i2k2' }}</option>
+            @for (v of l?.businessTypes ?? []; track v.id) { <option [ngValue]="v.id">{{ v.name }}</option> }
+          </select>
+        </label>
+        <label class="field-label">Type of customer @if (l?.customerTypes?.length) { <span class="req">*</span> }
+          <select class="field" name="i2k2CustomerTypeId" [disabled]="!l?.customerTypes?.length" [(ngModel)]="i2k2CustomerTypeId">
+            <option [ngValue]="null">{{ !l ? i2k2Wait() : l.customerTypes.length ? '— Select —' : 'Not available from i2k2' }}</option>
+            @for (v of l?.customerTypes ?? []; track v.id) { <option [ngValue]="v.id">{{ v.name }}</option> }
+          </select>
+        </label>
+      } @else {
+        <label class="field-label">Industry <span class="req">*</span>
+          <select class="field" name="industryId" [disabled]="ro" [(ngModel)]="industryId">
+            <option [ngValue]="null">— Select —</option>
+            @for (v of choices(o?.industries, industryId); track v.id) { <option [ngValue]="v.id">{{ label(v) }}</option> }
+          </select>
+        </label>
+        <label class="field-label">Business type <span class="req">*</span>
+          <select class="field" name="businessTypeId" [disabled]="ro" [(ngModel)]="businessTypeId">
+            <option [ngValue]="null">— Select —</option>
+            @for (v of choices(o?.businessTypes, businessTypeId); track v.id) { <option [ngValue]="v.id">{{ label(v) }}</option> }
+          </select>
+        </label>
+        <label class="field-label">Type of customer <span class="req">*</span>
+          <select class="field" name="customerTypeId" [disabled]="ro" [(ngModel)]="customerTypeId">
+            <option [ngValue]="null">— Select —</option>
+            @for (v of choices(o?.customerTypes, customerTypeId); track v.id) { <option [ngValue]="v.id">{{ label(v) }}</option> }
+          </select>
+        </label>
+      }
+    </div>
+  </section>
+
+  <section class="subcard stack-sm">
+    <h3 class="section-title">Primary contact / CEO</h3>
+    <div class="cf-grid">
+      <label class="field-label">Name <span class="req">*</span> <input class="field" name="contactPerson" maxlength="50" [disabled]="ro" [(ngModel)]="contactPerson" /></label>
+      <label class="field-label">Email <span class="req">*</span> <input class="field" name="email" type="email" maxlength="256" [disabled]="ro" [class.cf-invalid]="!!fieldError('email')" (input)="typed($event, 'email')" [(ngModel)]="email" />
+        @if (fieldError('email'); as e) { <span class="cf-error">{{ e }}</span> }</label>
+      <label class="field-label">Phone <span class="req">*</span> <input class="field" name="phone" type="tel" inputmode="numeric" maxlength="13" [disabled]="ro" [class.cf-invalid]="!!fieldError('phone')" (input)="typed($event, 'phone')" [(ngModel)]="phone" />
+        @if (fieldError('phone'); as e) { <span class="cf-error">{{ e }}</span> }</label>
+      @if (!i2k2()) {
+        <label class="field-label">Designation <input class="field" name="contactDesignation" maxlength="100" placeholder="e.g. CEO" [disabled]="ro" [(ngModel)]="contactDesignation" /></label>
+      }
+    </div>
+    <!-- No monitoring (Cacti / Zabbix) choice when the company is added through i2k2. -->
+    @if (!i2k2()) {
+      <label class="cf-monitoring"><input type="radio" name="monitoringContact" value="Primary" [disabled]="ro" [(ngModel)]="monitoringContact" /> Enable this contact for the monitoring (Cacti / Zabbix) login panel</label>
     }
-  </label>
-  <div class="form-grid-2">
-    <label class="field-label">Contact person <input class="field" name="contactPerson" maxlength="150" [disabled]="readOnly()" [(ngModel)]="contactPerson" /></label>
-    <label class="field-label">Phone <input class="field" name="phone" type="tel" inputmode="numeric" maxlength="14" [disabled]="readOnly()" [(ngModel)]="phone" /></label>
-    <label class="field-label">Email <input class="field" name="email" type="email" maxlength="256" [disabled]="readOnly()" [(ngModel)]="email" /></label>
-    <label class="field-label">GSTIN
-      <input class="field" name="gstin" maxlength="15" placeholder="e.g. 27AAPFU0939F1ZV" style="text-transform: uppercase" [disabled]="readOnly()" [(ngModel)]="gstin" />
-    </label>
-  </div>
-  <label class="field-label">Address <textarea class="field" name="address" rows="2" maxlength="500" [disabled]="readOnly()" [(ngModel)]="address"></textarea></label>
-  <div class="form-grid-2">
-    <label class="field-label">City <input class="field" name="city" maxlength="100" [disabled]="readOnly()" [(ngModel)]="city" /></label>
-    <label class="field-label">State <input class="field" name="state" maxlength="100" [disabled]="readOnly()" [(ngModel)]="state" /></label>
-    <label class="field-label">Country <input class="field" name="country" maxlength="100" [disabled]="readOnly()" [(ngModel)]="country" /></label>
-  </div>
-  @if (!customer()) {
-    <p class="hint">Search the company list first: the same GSTIN, or the same name in the same city, cannot be added twice.</p>
-  } @else if (!readOnly()) {
-    <p class="hint">The company name cannot be changed. Companies are shared by the whole sales team, so changes show for everyone.</p>
+  </section>
+
+  <!-- IT and finance contacts are not asked when the company is added through i2k2. -->
+  @if (!i2k2()) {
+    <section class="subcard stack-sm">
+      <h3 class="section-title">IT contact</h3>
+      <div class="cf-grid">
+        <label class="field-label">Name <span class="req">*</span> <input class="field" name="itContactName" maxlength="50" [disabled]="ro" [(ngModel)]="itContactName" /></label>
+        <label class="field-label">Email <span class="req">*</span> <input class="field" name="itContactEmail" type="email" maxlength="256" [disabled]="ro" [class.cf-invalid]="!!fieldError('itContactEmail')" (input)="typed($event, 'itContactEmail')" [(ngModel)]="itContactEmail" />
+          @if (fieldError('itContactEmail'); as e) { <span class="cf-error">{{ e }}</span> }</label>
+        <label class="field-label">Phone <span class="req">*</span> <input class="field" name="itContactPhone" type="tel" inputmode="numeric" maxlength="13" [disabled]="ro" [class.cf-invalid]="!!fieldError('itContactPhone')" (input)="typed($event, 'itContactPhone')" [(ngModel)]="itContactPhone" />
+          @if (fieldError('itContactPhone'); as e) { <span class="cf-error">{{ e }}</span> }</label>
+      </div>
+      <label class="cf-monitoring"><input type="radio" name="monitoringContact" value="IT" [disabled]="ro" [(ngModel)]="monitoringContact" /> Enable this contact for the monitoring (Cacti / Zabbix) login panel</label>
+    </section>
+
+    <section class="subcard stack-sm">
+      <h3 class="section-title">Finance contact</h3>
+      <label class="checkbox-label"><input type="checkbox" name="financeSameAsIt" [disabled]="ro" [(ngModel)]="financeSameAsIt" /> Same as IT contact</label>
+      <div class="cf-grid">
+        @if (financeSameAsIt) {
+          <label class="field-label">Name <input class="field" name="financeNameSame" [value]="itContactName" disabled /></label>
+          <label class="field-label">Email <input class="field" name="financeEmailSame" [value]="itContactEmail" disabled /></label>
+          <label class="field-label">Phone <input class="field" name="financePhoneSame" [value]="itContactPhone" disabled /></label>
+        } @else {
+          <label class="field-label">Name <input class="field" name="financeContactName" maxlength="50" [disabled]="ro" [(ngModel)]="financeContactName" /></label>
+          <label class="field-label">Email <input class="field" name="financeContactEmail" type="email" maxlength="256" [disabled]="ro" [class.cf-invalid]="!!fieldError('financeContactEmail')" (input)="typed($event, 'financeContactEmail')" [(ngModel)]="financeContactEmail" />
+            @if (fieldError('financeContactEmail'); as e) { <span class="cf-error">{{ e }}</span> }</label>
+          <label class="field-label">Phone <input class="field" name="financeContactPhone" type="tel" inputmode="numeric" maxlength="13" [disabled]="ro" [class.cf-invalid]="!!fieldError('financeContactPhone')" (input)="typed($event, 'financeContactPhone')" [(ngModel)]="financeContactPhone" />
+            @if (fieldError('financeContactPhone'); as e) { <span class="cf-error">{{ e }}</span> }</label>
+        }
+      </div>
+      <label class="cf-monitoring"><input type="radio" name="monitoringContact" value="Finance" [disabled]="ro" [(ngModel)]="monitoringContact" /> Enable this contact for the monitoring (Cacti / Zabbix) login panel</label>
+      @if (monitoringContact && !ro) {
+        <button type="button" class="link-button text-sm" style="align-self: flex-start" (click)="monitoringContact = null">No monitoring login for any contact</button>
+      }
+    </section>
+  }
+
+  @if (!customer() && !i2k2()) {
+    <p class="hint">Search the company list first: the same GSTIN, or the same name in the same city, cannot be added twice. <span class="req">*</span> required.</p>
+  } @else if (customer() && !ro) {
+    <p class="hint">The company name cannot be changed. Companies are shared by the whole sales team, so changes show for everyone. <span class="req">*</span> required.</p>
   }
   <div class="modal-footer">
     @if (cancelLink(); as link) {
-      <a class="btn btn-secondary" [routerLink]="link">{{ readOnly() ? 'Back' : 'Cancel' }}</a>
+      <a class="btn btn-secondary" [routerLink]="link">{{ ro ? 'Back' : 'Cancel' }}</a>
     } @else {
       <button type="button" class="btn btn-secondary" (click)="cancelled.emit()">Cancel</button>
     }
-    @if (readOnly()) {
+    @if (ro) {
       <a class="btn btn-primary" [routerLink]="['/customers', customer()!.id, 'edit']">Edit</a>
     } @else {
       <button type="submit" class="btn btn-primary" [disabled]="busy()">{{ busy() ? 'Please wait...' : customer() ? 'Save changes' : 'Add company' }}</button>

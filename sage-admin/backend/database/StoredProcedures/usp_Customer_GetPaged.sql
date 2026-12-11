@@ -1,4 +1,5 @@
 -- One page of customers (shared by all sales users) with how many active sales each has, plus @TotalCount OUTPUT.
+-- The columns are those of dbo.vw_CustomerDetails (the APIs read one company from the same view).
 -- @SortBy is one of: name, city, createdAtUtc (the API maps anything else to 'name').
 -- @Search is a ready LIKE pattern with '\' as the escape character, or NULL.
 CREATE OR ALTER PROCEDURE dbo.usp_Customer_GetPaged
@@ -21,12 +22,8 @@ BEGIN
            OR c.Phone LIKE @Search ESCAPE '\' OR c.GSTIN LIKE @Search ESCAPE '\' OR c.City LIKE @Search ESCAPE '\')
     OPTION (RECOMPILE);
 
-    SELECT c.PublicId, c.Name, c.ContactPerson, c.Email, c.Phone, c.GSTIN, c.Address, c.City, c.State, c.Country, c.CreatedAtUtc,
-           CASE WHEN u.Id IS NOT NULL THEN CONCAT(u.FirstName, N' ', u.LastName) WHEN a.Id IS NOT NULL THEN CONCAT(a.FirstName, N' ', a.LastName, N' (Admin)') END AS CreatedByName,
-           (SELECT COUNT(*) FROM dbo.Sales s WHERE s.CustomerId = c.Id AND s.Status = 'Active') AS SaleCount
-    FROM dbo.Customers c
-    LEFT JOIN dbo.SalesUsers u ON u.Id = c.CreatedBySalesUserId
-    LEFT JOIN dbo.AdminUsers a ON a.Id = c.CreatedByAdminUserId
+    SELECT c.*
+    FROM dbo.vw_CustomerDetails c
     WHERE c.IsActive = 1
       AND (@Search IS NULL OR c.Name LIKE @Search ESCAPE '\' OR c.ContactPerson LIKE @Search ESCAPE '\' OR c.Email LIKE @Search ESCAPE '\'
            OR c.Phone LIKE @Search ESCAPE '\' OR c.GSTIN LIKE @Search ESCAPE '\' OR c.City LIKE @Search ESCAPE '\')

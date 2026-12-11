@@ -37,11 +37,17 @@ public static partial class SqlScriptRunner
 
     public static async Task ApplyAllAsync(string connectionString) => await ApplyAsync(connectionString, Order);
 
-    public static async Task ApplyAsync(string connectionString, params string[] folders)
+    /// <summary>Runs one script of backend/database again (path relative to it, e.g. "DDL/057_….sql").</summary>
+    public static async Task ApplyFileAsync(string connectionString, string relativePath)
+        => await ApplyFilesAsync(connectionString, new[] { Path.Combine(DatabaseFolder(), relativePath) });
+
+    public static async Task ApplyAsync(string connectionString, params string[] folders) => await ApplyFilesAsync(connectionString, ScriptFiles(folders));
+
+    private static async Task ApplyFilesAsync(string connectionString, IEnumerable<string> files)
     {
         await using var conn = new SqlConnection(connectionString);
         await conn.OpenAsync();
-        foreach (var file in ScriptFiles(folders))
+        foreach (var file in files)
             foreach (var batch in GoRegex().Split(await File.ReadAllTextAsync(file)).Where(b => !string.IsNullOrWhiteSpace(b)))
             {
                 await using var cmd = conn.CreateCommand();

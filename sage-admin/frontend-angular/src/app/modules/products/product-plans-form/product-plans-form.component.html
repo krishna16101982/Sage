@@ -16,19 +16,40 @@
     <span class="hint">Printed on the order form under the title. You can use {{ '{' }}totalMonths{{ '}' }}, {{ '{' }}paidMonths{{ '}' }}, {{ '{' }}freeMonths{{ '}' }}, {{ '{' }}quantity{{ '}' }} (the quantity above) and {{ '{' }}seats{{ '}' }}: e.g. "{{ '{' }}totalMonths{{ '}' }} months {{ '{' }}quantity{{ '}' }} Team Link Extend seats …".</span>
   </label>
   <div class="form-grid-2">
+    <label class="field-label" style="grid-column: 1 / -1">Price type
+      <select class="field" name="priceType" [ngModel]="priceType()" (ngModelChange)="priceType.set($event)">
+        @for (t of priceTypes; track t.value) { <option [ngValue]="t.value">{{ t.label }}</option> }
+      </select>
+      <span class="hint">{{ priceTypeHint() }}</span>
+    </label>
     <label class="field-label">Duration <input class="field" name="durationCount" type="number" min="1" max="120" required [(ngModel)]="durationCount" /></label>
     <label class="field-label">Unit
       <select class="field" name="durationUnit" [(ngModel)]="durationUnit">
         @for (u of units; track u) { <option [value]="u">{{ u }}</option> }
       </select>
     </label>
-    <label class="field-label">Price (₹ per unit)
-      <input class="field" name="price" type="number" min="0" step="0.01" required [ngModel]="price()" (ngModelChange)="price.set($event)" />
-    </label>
+    @if (priceType() !== 'Open') {
+      <label class="field-label">{{ priceType() === 'BasePlusExtra' ? 'Base price (₹ for the first units)' : priceType() === 'SeatRanges' ? 'Price (₹, used only without seat ranges)' : 'Price (₹ per unit)' }}
+        <input class="field" name="price" type="number" min="0" step="0.01" required [ngModel]="price()" (ngModelChange)="price.set($event)" />
+      </label>
+    }
     <label class="field-label">Cost (₹ per unit)
       <input class="field" name="cost" type="number" min="0" step="0.01" required [ngModel]="cost()" (ngModelChange)="cost.set($event)" />
     </label>
   </div>
+  @if (priceType() === 'BasePlusExtra') {
+    <div class="form-grid-3">
+      <label class="field-label">Price covers the first (units)
+        <input class="field" name="includedUnits" type="number" min="1" step="1" required [(ngModel)]="includedUnits" />
+      </label>
+      <label class="field-label">Price per extra unit (₹)
+        <input class="field" name="extraUnitPrice" type="number" min="0" step="0.01" required [(ngModel)]="extraUnitPrice" />
+      </label>
+      <label class="field-label">Cost per extra unit (₹)
+        <input class="field" name="extraUnitCost" type="number" min="0" step="0.01" [(ngModel)]="extraUnitCost" />
+      </label>
+    </div>
+  }
   @if (margin(); as m) {
     <p class="text-sm" [class.text-danger]="m.value < 0" [class.text-muted]="m.value >= 0">
       Margin per unit: {{ m.text }}{{ m.percent !== null ? ' (' + m.percent + '%)' : '' }}

@@ -25,3 +25,8 @@ export function longDate(date: string): string {
   const suffix = d % 10 === 1 && d !== 11 ? 'st' : d % 10 === 2 && d !== 12 ? 'nd' : d % 10 === 3 && d !== 13 ? 'rd' : 'th';
   return `${d}${suffix}-${MONTHS[m - 1]}-${y}`;
 }
+
+/** "11 free months" / "1 free month" in a text, changed to the given number (the free-month note follows the form). */
+export function withFreeMonths(text: string, months: number): string {
+  return text.replace(/\b\d+ free months?\b/gi, months === 1 ? '1 free month' : `${months} free months`);
+}

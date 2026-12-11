@@ -45,6 +45,7 @@ namespace SageAdminApi.Globals
             public const string ProductCategoryUpdate = "dbo.usp_ProductCategory_Update";
             public const string ProductCreate = "dbo.usp_Product_Create";
             public const string ProductUpdate = "dbo.usp_Product_Update";
+            public const string ProductModuleSave = "dbo.usp_ProductModule_Save";
             public const string ProductPlanCreate = "dbo.usp_ProductPlan_Create";
             public const string ProductPlanUpdate = "dbo.usp_ProductPlan_Update";
             public const string ProductPlanSeatPriceSaveYear = "dbo.usp_ProductPlanSeatPrice_SaveYear";
@@ -64,12 +65,14 @@ namespace SageAdminApi.Globals
             public const string CustomerGetPaged = "dbo.usp_Customer_GetPaged";
             public const string SaleAdminGetPaged = "dbo.usp_Sale_AdminGetPaged";
             public const string SaleSummary = "dbo.usp_Sale_Summary";
+            public const string QuotationUpdateGetPaged = "dbo.usp_QuotationUpdate_GetPaged";
             public const string AuditLogGetPaged = "dbo.usp_AuditLog_GetPaged";
             public const string SettingUpdate = "dbo.usp_Setting_Update";
             public const string MasterValueSave = "dbo.usp_MasterValue_Save";
             public const string LeadListValueSave = "dbo.usp_LeadListValue_Save";
             public const string SalesUserHistoryGetPaged = "dbo.usp_SalesUserHistory_GetPaged";
             public const string LeadSummary = "dbo.usp_Lead_Summary";
+            public const string LeadGetPaged = "dbo.usp_Lead_GetPaged";
         }
 
         public static class ColumnNames

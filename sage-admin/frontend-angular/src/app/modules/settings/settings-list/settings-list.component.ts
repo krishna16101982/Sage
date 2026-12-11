@@ -5,7 +5,7 @@ import { Alert } from '../../../component/alert/alert';
 import { PermissionService } from '../../../services/permission/permission.service';
 import { errorText } from '../../../services/rest/global-rest-service';
 import { SettingsService } from '../../../services/settings/settings.service';
-import type { Setting } from '../../../shared/interfaces/audit-setting.interface';
+import type { CompanyApiCheck, Setting } from '../../../shared/interfaces/audit-setting.interface';
 import { Perm } from '../../../shared/enumarations/permission-codes';
 import { formatDateTime } from '../../../shared/utils/format';
 
@@ -31,6 +31,9 @@ export class SettingsList implements OnInit {
   readonly rowError = signal<{ key: string; message: string } | null>(null);
   readonly error = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
+  /** Company API (i2k2): the result of Check login. */
+  readonly companyApi = signal<CompanyApiCheck | null>(null);
+  readonly companyApiBusy = signal(false);
 
   readonly groups = computed(() => {
     const groups: { category: string; items: Setting[] }[] = [];
@@ -100,6 +103,19 @@ export class SettingsList implements OnInit {
       this.rowError.set({ key: s.key, message: errorText(err) });
     } finally {
       this.saving.set(null);
+    }
+  }
+
+  /** Logs in to the company API with the server's CompanyApi settings and shows the result. */
+  async checkCompanyApi(): Promise<void> {
+    this.companyApiBusy.set(true);
+    try {
+      this.companyApi.set(await this.service.checkCompanyApi());
+    } catch (err) {
+      this.companyApi.set({ configured: true, connected: false, message: errorText(err), userId: null, name: null, email: null,
+                            isManager: false, loggedInAtUtc: null, responseCode: null, httpStatus: null });
+    } finally {
+      this.companyApiBusy.set(false);
     }
   }
 }

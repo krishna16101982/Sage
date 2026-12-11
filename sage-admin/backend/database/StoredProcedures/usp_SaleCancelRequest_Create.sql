@@ -26,6 +26,8 @@ BEGIN
         THROW 50400, 'This sale is already cancelled', 1;
     IF @managerId IS NULL
         THROW 50400, 'This sale has no manager to approve a cancellation', 1;
+    IF EXISTS (SELECT 1 FROM dbo.Sales WHERE Id = @saleId AND QuoteStatus IN ('Pending', 'Rejected'))
+        THROW 50400, 'A quotation that is not approved is not an order and cannot be cancelled', 1;
     IF EXISTS (SELECT 1 FROM dbo.SaleCancelRequests WITH (UPDLOCK, HOLDLOCK) WHERE SaleId = @saleId AND Status = 'Pending')
         THROW 50409, 'A cancellation request for this sale is already waiting for your manager', 1;
 

@@ -1,7 +1,7 @@
 import { Component } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 
-/** "All sales | Summary" tabs above the sales screens. */
+/** "All sales | Summary | Leads" tabs above the sales screens. */
 @Component({
   selector: 'app-sales-tabs',
   imports: [RouterLink, RouterLinkActive],

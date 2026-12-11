@@ -34,8 +34,11 @@ public class MastersApiTests
         var lists = await Call(HttpMethod.Get, "/api/admin/masters", viewer);
         lists.Status.ShouldBe(200);
         lists.Data.EnumerateArray().Select(l => l.GetProperty("masterType").GetString())
-            .ShouldBe(new[] { "BillingFrequency", "BillingMethod", "PaymentMethod", "PaymentTerm", "Currency" });
+            .ShouldBe(new[] { "BillingFrequency", "BillingMethod", "PaymentMethod", "PaymentTerm", "Currency", "PaidMonths",
+                               "CompanyFor", "ClientType", "Distributor", "Industry", "BusinessType", "CustomerType", "SolutionArea" });
         List(lists, "Currency").GetProperty("values")[0].GetProperty("name").GetString().ShouldBe("INR");
+        List(lists, "PaidMonths").GetProperty("values").EnumerateArray().Select(v => v.GetProperty("code").GetString())
+            .ShouldBe(new[] { "1", "3", "6", "12", "24", "36" });
         (await Call(HttpMethod.Post, "/api/admin/masters", viewer, new { masterType = "PaymentTerm", code = Code(), name = "Net 90" })).Status.ShouldBe(403);
     }
 
@@ -47,6 +50,9 @@ public class MastersApiTests
 
         (await Call(HttpMethod.Post, "/api/admin/masters", token, new { masterType = "Nope", code, name })).Status.ShouldBe(400);
         (await Call(HttpMethod.Post, "/api/admin/masters", token, new { masterType = "PaymentTerm", code = "bad code!", name })).Status.ShouldBe(400);
+        // Paid months: the code is the number of months.
+        foreach (var bad in new[] { "SIX", "0", "121", "06" })
+            (await Call(HttpMethod.Post, "/api/admin/masters", token, new { masterType = "PaidMonths", code = bad, name = "Bad " + bad })).Status.ShouldBe(400, bad);
 
         var created = await Call(HttpMethod.Post, "/api/admin/masters", token, new { masterType = "PaymentTerm", code, name, sortOrder = 90 });
         created.Status.ShouldBe(201, created.Root.ToString());

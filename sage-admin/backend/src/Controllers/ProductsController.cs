@@ -20,11 +20,13 @@ namespace SageAdminApi.Controllers
     public class ProductsController : AdminControllerBase
     {
         private readonly IProductFunctions _productFunctions;
+        private readonly IProductModuleFunctions _productModuleFunctions;
 
-        public ProductsController(ILoggerFunctions __loggerFunctions, IProductFunctions __productFunctions, IAuthorizationFunctions __authorizationFunctions, IApiResponse __apiResponse)
+        public ProductsController(ILoggerFunctions __loggerFunctions, IProductFunctions __productFunctions, IProductModuleFunctions __productModuleFunctions, IAuthorizationFunctions __authorizationFunctions, IApiResponse __apiResponse)
             : base(__loggerFunctions, __apiResponse, __authorizationFunctions)
         {
             _productFunctions = __productFunctions;
+            _productModuleFunctions = __productModuleFunctions;
         }
 
         /// <summary>Categories with their products and plans. includeInactive=true for management screens.</summary>
@@ -37,6 +39,18 @@ namespace SageAdminApi.Controllers
             // Required Permission: Product.View
             //*************************************************************
             return RunAsync<List<ProductCategoryDto>>("C:Products:GetCatalog", () => _productFunctions.GetCatalogAsync(includeInactive, _ct));
+        }
+
+        /// <summary>The product form's drop-downs: solution areas and distributors.</summary>
+        [HttpGet]
+        [Route("options")]
+        [RequirePermission(PermissionConstants.ProductView)]
+        public Task<IActionResult> GetProductOptions(CancellationToken _ct)
+        {
+            //*************************************************************
+            // Required Permission: Product.View
+            //*************************************************************
+            return RunAsync<ProductOptions>("C:Products:GetOptions", () => _productFunctions.GetProductOptionsAsync(_ct));
         }
 
         /// <summary>Create a category.</summary>
@@ -133,5 +147,73 @@ namespace SageAdminApi.Controllers
             //*************************************************************
             return RunAsync<PlanSeatPriceYear>("C:Products:SaveSeatPrices", async () => await _productFunctions.SaveSeatPricesAsync(id, fiscalYear, _params, await ActorIdAsync(_ct), ClientIp, _ct));
         }
+    
+        // ---------------- Module / Solutions and logos (DDL 037) ----------------
+
+        /// <summary>Add a Module / Solution to a product (only chosen and shown on orders; plans stay the product's).</summary>
+        [HttpPost]
+        [Route("{productId:long}/modules")]
+        [RequirePermission(PermissionConstants.ProductEdit)]
+        public Task<IActionResult> CreateModule(long productId, [FromBody] HttpProductModuleParams _params, CancellationToken _ct)
+            => RunAsync<ProductModuleDto>("C:Products:CreateModule", async () => await _productModuleFunctions.SaveModuleAsync(productId, null, _params, await ActorIdAsync(_ct), ClientIp, _ct));
+
+        /// <summary>Rename, reorder or turn off a module.</summary>
+        [HttpPut]
+        [Route("{productId:long}/modules/{id:long}")]
+        [RequirePermission(PermissionConstants.ProductEdit)]
+        public Task<IActionResult> UpdateModule(long productId, long id, [FromBody] HttpProductModuleParams _params, CancellationToken _ct)
+            => RunAsync<ProductModuleDto>("C:Products:UpdateModule", async () => await _productModuleFunctions.SaveModuleAsync(productId, id, _params, await ActorIdAsync(_ct), ClientIp, _ct));
+
+        /// <summary>The product's logo (PNG as base64).</summary>
+        [HttpGet]
+        [Route("{id:long}/logo")]
+        [RequirePermission(PermissionConstants.ProductView)]
+        public Task<IActionResult> GetProductLogo(long id, CancellationToken _ct)
+            => RunAsync<ProductLogoDto>("C:Products:GetLogo", () => _productModuleFunctions.GetLogoAsync(false, id, _ct));
+
+        /// <summary>Upload the product's logo: { data: PNG as base64 }, at most 1 MB.</summary>
+        [HttpPut]
+        [Route("{id:long}/logo")]
+        [RequirePermission(PermissionConstants.ProductEdit)]
+        public Task<IActionResult> SetProductLogo(long id, [FromBody] HttpLogoPutParams _params, CancellationToken _ct)
+            => RunAsync<ProductLogoDto>("C:Products:SetLogo", async () => await _productModuleFunctions.SetLogoAsync(false, id, _params?.Data ?? string.Empty, await ActorIdAsync(_ct), ClientIp, _ct));
+
+        [HttpDelete]
+        [Route("{id:long}/logo")]
+        [RequirePermission(PermissionConstants.ProductEdit)]
+        public Task<IActionResult> RemoveProductLogo(long id, CancellationToken _ct)
+            => RunAsync<ProductLogoDto>("C:Products:RemoveLogo", async () => await _productModuleFunctions.SetLogoAsync(false, id, null, await ActorIdAsync(_ct), ClientIp, _ct));
+
+        [HttpGet]
+        [Route("modules/{id:long}/logo")]
+        [RequirePermission(PermissionConstants.ProductView)]
+        public Task<IActionResult> GetModuleLogo(long id, CancellationToken _ct)
+            => RunAsync<ProductLogoDto>("C:Products:GetModuleLogo", () => _productModuleFunctions.GetLogoAsync(true, id, _ct));
+
+        /// <summary>A module's own logo (printed instead of the product's).</summary>
+        [HttpPut]
+        [Route("modules/{id:long}/logo")]
+        [RequirePermission(PermissionConstants.ProductEdit)]
+        public Task<IActionResult> SetModuleLogo(long id, [FromBody] HttpLogoPutParams _params, CancellationToken _ct)
+            => RunAsync<ProductLogoDto>("C:Products:SetModuleLogo", async () => await _productModuleFunctions.SetLogoAsync(true, id, _params?.Data ?? string.Empty, await ActorIdAsync(_ct), ClientIp, _ct));
+
+        [HttpDelete]
+        [Route("modules/{id:long}/logo")]
+        [RequirePermission(PermissionConstants.ProductEdit)]
+        public Task<IActionResult> RemoveModuleLogo(long id, CancellationToken _ct)
+            => RunAsync<ProductLogoDto>("C:Products:RemoveModuleLogo", async () => await _productModuleFunctions.SetLogoAsync(true, id, null, await ActorIdAsync(_ct), ClientIp, _ct));
+    
+        /// <summary>The product's own order form wording (sections left empty use the general text of Settings).</summary>
+        [HttpGet]
+        [Route("{id:long}/wording")]
+        [RequirePermission(PermissionConstants.ProductView)]
+        public Task<IActionResult> GetWording(long id, CancellationToken _ct)
+            => RunAsync<List<ProductWordingSection>>("C:Products:GetWording", () => _productModuleFunctions.GetWordingAsync(id, _ct));
+
+        [HttpPut]
+        [Route("{id:long}/wording")]
+        [RequirePermission(PermissionConstants.ProductEdit)]
+        public Task<IActionResult> SaveWording(long id, [FromBody] HttpProductWordingParams _params, CancellationToken _ct)
+            => RunAsync<List<ProductWordingSection>>("C:Products:SaveWording", async () => await _productModuleFunctions.SaveWordingAsync(id, _params, await ActorIdAsync(_ct), ClientIp, _ct));
     }
 }

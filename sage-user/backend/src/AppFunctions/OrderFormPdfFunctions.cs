@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Options;
 using SageCommonLib.AppFunctions;
 using SageCommonLib.AppFunctions.Interfaces;
+using SageCommonLib.CompanyApi;
 using SageCommonLib.Models;
 using SageCommonLib.Models.Interfaces;
 using SageUserApi.AppFunctions.Interfaces;
@@ -35,22 +36,84 @@ namespace SageUserApi.AppFunctions
         private readonly string _storage;
         private readonly string _assets;
         private readonly string _fonts;
+        /// <summary>Logos uploaded in the Admin Panel (OrderFormPdf:LogoPath).</summary>
+        private readonly string _logos;
+        private readonly AuthSettings _authSettings;
+        private readonly ICompanyApiUserLogins _companyApiLogins;
 
-        public OrderFormPdfFunctions(ILoggerFunctions __loggerFunctions, IDatabaseFunctions __databaseFunctions, IOptions<OrderFormPdfSettings> __settings, IWebHostEnvironment __env)
+        public OrderFormPdfFunctions(ILoggerFunctions __loggerFunctions, IDatabaseFunctions __databaseFunctions, IOptions<OrderFormPdfSettings> __settings, IWebHostEnvironment __env,
+            IOptions<AuthSettings> __authSettings, ICompanyApiUserLogins __companyApiLogins)
         {
+            _authSettings = __authSettings.Value;
+            _companyApiLogins = __companyApiLogins;
             _loggerFunctions = __loggerFunctions;
             _databaseFunctions = __databaseFunctions;
             _settings = __settings.Value;
             _storage = OrderFormPdfSettings.Resolve(__env.ContentRootPath, _settings.StoragePath);
             _assets = OrderFormPdfSettings.Resolve(__env.ContentRootPath, _settings.AssetsPath);
             _fonts = OrderFormPdfSettings.Resolve(__env.ContentRootPath, _settings.FontsPath);
+            _logos = OrderFormPdfSettings.Resolve(__env.ContentRootPath, _settings.LogoPath);
         }
 
-        /// <summary>Makes and saves the PDF right after the order is saved. A failure is logged; the order stays saved.</summary>
-        public async Task CreateAsync(Guid _saleId, CancellationToken _ct = default)
+        /// <summary>
+        /// The logo to print: the module's, else the product's. Each is the file at its LogoPath in the logo folder (DDL 044)
+        /// or, uploaded before that, the PNG kept in the database (Scripts/Move-Logos.ps1 moves those to files). Null = none.
+        /// </summary>
+        private byte[] LogoOf(DataRow _row)
+            => FileOrBytes(_row.GetText("ModuleLogoPath"), _row["ModuleLogo"]) ?? FileOrBytes(_row.GetText("ProductLogoPath"), _row["ProductLogoData"]);
+
+        private byte[] FileOrBytes(string _path, object _bytes)
+        {
+            if (_path == null) return _bytes as byte[];
+            string _file = Path.GetFullPath(Path.Combine(_logos, _path));
+            string _root = Path.GetFullPath(_logos).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (_file.StartsWith(_root, StringComparison.OrdinalIgnoreCase) && File.Exists(_file)) return File.ReadAllBytes(_file);
+            _loggerFunctions.Warning("F:OrderFormPdf:Logo", $"Logo file missing: {_path} (logo folder {_logos})");
+            return null;
+        }
+
+        /// <summary>The logo columns LogoOf reads, for a query that joins dbo.Products p and dbo.ProductModules pmod.</summary>
+        private const string LogoColumns = " pmod.LogoPath AS ModuleLogoPath, pmod.Logo AS ModuleLogo, p.LogoPath AS ProductLogoPath, p.Logo AS ProductLogoData ";
+
+        /// <summary>
+        /// With i2k2 sign-in (AuthSettings:LoginSource = CompanyApi): "Your i2k2 Networks POC" for an order this person
+        /// saves or previews. The i2k2 manager's name and email when their i2k2 login gives them; else their own i2k2 name
+        /// and email; without an i2k2 login (e.g. after the API restarted), their own Sage name and email. Null = Sage
+        /// sign-in: the order keeps the seller's Sage manager (or the seller), as before.
+        /// </summary>
+        private async Task<(string name, string email)?> I2k2PocAsync(SalesUserContext _user, CancellationToken _ct)
+        {
+            if (!_authSettings.UsesCompanyApi || _user == null) return null;
+            CompanyApiLogin _login = _companyApiLogins.Get(_user.Id);
+            if (_login != null)
+            {
+                bool _hasManager = !string.IsNullOrWhiteSpace(_login.ManagerName) || !string.IsNullOrWhiteSpace(_login.ManagerEmail);
+                return _hasManager ? (_login.ManagerName, _login.ManagerEmail) : (_login.Name, _login.Email);
+            }
+            (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
+                " SELECT LTRIM(RTRIM(CONCAT(FirstName, ' ', LastName))) AS Name, Email FROM dbo.SalesUsers WHERE Id = @u ",
+                new[] { P("@u", _user.Id) }, "F:OrderFormPdf:Poc", _ct);
+            DataRow _self = _functionReturn.Status ? _dataTable.FirstRow() : null;
+            return (_self?.GetText("Name") ?? _user.Name, _self?.GetText("Email"));
+        }
+
+        /// <summary>
+        /// Makes and saves the PDF right after the order is saved. A failure is logged; the order stays saved. With i2k2
+        /// sign-in the order's POC is kept from the person who saved it, the first time (an edit keeps the one it has).
+        /// </summary>
+        public async Task CreateAsync(Guid _saleId, SalesUserContext _user, CancellationToken _ct = default)
         {
             try
             {
+                if (await I2k2PocAsync(_user, _ct) is { } _keptPoc)
+                {
+                    (string _pocName, string _pocEmail) = _keptPoc;
+                    (IFunctionReturn _kept, _) = await _databaseFunctions.ExecuteUpdateAsync(
+                        " UPDATE dbo.Sales SET PocName = @n, PocEmail = @e WHERE PublicId = @id AND PocName IS NULL AND PocEmail IS NULL ",
+                        new[] { P("@n", string.IsNullOrWhiteSpace(_pocName) ? null : _pocName.Trim()), P("@e", string.IsNullOrWhiteSpace(_pocEmail) ? null : _pocEmail.Trim()), P("@id", _saleId) },
+                        "F:OrderFormPdf:KeepPoc", null, _ct);
+                    if (!_kept.Status) _loggerFunctions.Warning("F:OrderFormPdf:Create", "The order's POC was not saved: " + _kept.Message);
+                }
                 OrderFormPdfData _data = await ReadAsync(_saleId, null, _ct);
                 if (_data != null) await SaveAsync(_data, _ct);
             }
@@ -122,14 +185,37 @@ namespace SageUserApi.AppFunctions
                 (OrderFormPdfData _data, List<string> _errors) = CleanPreview(_params);
                 if (_errors.Count > 0) return (null, OrderFormFunctions.Invalid(_errors, _methodName));
 
-                (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
-                    " SELECT LTRIM(RTRIM(CONCAT(poc.FirstName, ' ', poc.LastName))) AS PocName, poc.Email AS PocEmail " +
-                    " FROM dbo.SalesUsers u JOIN dbo.SalesUsers poc ON poc.Id = ISNULL(u.ManagerId, u.Id) WHERE u.Id = @u ",
-                    new[] { P("@u", _user.Id) }, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-                DataRow _poc = _dataTable.FirstRow();
-                _data.PocName = _poc?.GetText("PocName");
-                _data.PocEmail = _poc?.GetText("PocEmail");
+                if (await I2k2PocAsync(_user, _ct) is { } _i2k2Poc)
+                {
+                    (_data.PocName, _data.PocEmail) = _i2k2Poc;
+                }
+                else
+                {
+                    (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
+                        " SELECT LTRIM(RTRIM(CONCAT(poc.FirstName, ' ', poc.LastName))) AS PocName, poc.Email AS PocEmail " +
+                        " FROM dbo.SalesUsers u JOIN dbo.SalesUsers poc ON poc.Id = ISNULL(u.ManagerId, u.Id) WHERE u.Id = @u ",
+                        new[] { P("@u", _user.Id) }, _methodName, _ct);
+                    if (!_functionReturn.Status) return (null, _functionReturn);
+                    DataRow _poc = _dataTable.FirstRow();
+                    _data.PocName = _poc?.GetText("PocName");
+                    _data.PocEmail = _poc?.GetText("PocEmail");
+                }
+
+                if (_params.ProductId.HasValue)
+                {
+                    (IFunctionReturn _logoRead, DataTable _logoTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
+                        " SELECT p.Code, pmod.Name AS ModuleName, " + LogoColumns + " FROM dbo.Products p " +
+                        " LEFT JOIN dbo.ProductModules pmod ON pmod.Id = @m AND pmod.ProductId = p.Id WHERE p.Id = @p ",
+                        new[] { P("@p", _params.ProductId.Value), P("@m", _params.ModuleId) }, _methodName, _ct);
+                    if (!_logoRead.Status) return (null, _logoRead);
+                    DataRow _product = _logoTable.FirstRow();
+                    if (_product != null)
+                    {
+                        _data.ProductCode = _product.GetText("Code");
+                        _data.ModuleName = _product.GetText("ModuleName");
+                        _data.ProductLogo = LogoOf(_product);
+                    }
+                }
 
                 string _name = $"OrderForm_{FileSafe(_data.CustomerName)}_{_data.OrderDate:yyyy-MM-dd}";
                 if (_kind == "word")
@@ -152,13 +238,13 @@ namespace SageUserApi.AppFunctions
             string Text(string _value, int _max) { string _c = Clean(_value); return _c != null && _c.Length > _max ? _c[.._max] : _c; }
             bool Amount(decimal _value) => _value >= 0 && _value <= 1_000_000_000_000m;
 
-            string _customer = Text(_p.CustomerName, 200);
+            string _customer = Text(_p.CustomerName, 255);
             if (string.IsNullOrEmpty(_customer)) _errors.Add("Choose a company first.");
             if (_p.StartDate == null || _p.EndDate == null || _p.EndDate < _p.StartDate) _errors.Add("Enter the start date and the paid months.");
             if (_p.Quantity < 1 || _p.Quantity > 100000) _errors.Add("Seats must be a whole number from 1 to 100000.");
             if (_p.TermMonths < 1 || _p.TermMonths > 240 || _p.FreeMonths < 0 || _p.FreeMonths > 120) _errors.Add("Choose the paid months.");
             if (_p.GstPercent < 0 || _p.GstPercent > 28) _errors.Add("GST must be from 0 to 28%.");
-            if (new[] { _p.UnitPrice, _p.ListAmount, _p.DiscountAmount, _p.SaleAmount, _p.TaxAmount, _p.TotalAmount }.Any(a => !Amount(a))) _errors.Add("The amounts are not valid.");
+            if (new[] { _p.UnitPrice, _p.ListAmount, _p.DiscountAmount, _p.SaleAmount, _p.OtcAmount, _p.TaxAmount, _p.TotalAmount }.Any(a => !Amount(a))) _errors.Add("The amounts are not valid.");
             if (_p.IncludedItemQuantity is int _iq && (_iq < 1 || _iq > 1_000_000)) _errors.Add("Team Link Extend seats must be from 1 to 1000000.");
             OrderContact _primary = OrderFormFunctions.CleanContact(_p.PrimaryContact, "primary contact", false, _errors);
             OrderWording _wording = OrderFormFunctions.CleanWording(_p.Wording, _errors) ?? new OrderWording();
@@ -168,6 +254,7 @@ namespace SageUserApi.AppFunctions
             return (new OrderFormPdfData
             {
                 SaleNumber = "Draft",
+                DocumentName = _p.AsQuotation ? "Quotation" : "Order form",
                 OrderDate = _p.OrderDate ?? _today,
                 StartDate = _p.StartDate!.Value,
                 EndDate = _p.EndDate!.Value,
@@ -183,9 +270,11 @@ namespace SageUserApi.AppFunctions
                 Currency = Text(_p.Currency, 20),
                 Quantity = _p.Quantity,
                 UnitPrice = _p.UnitPrice,
+                PriceNote = Text(_p.PriceNote, 300),
                 ListAmount = _p.ListAmount,
                 DiscountAmount = _p.DiscountAmount,
                 SaleAmount = _p.SaleAmount,
+                OtcAmount = _p.OtcAmount,
                 GstPercent = _p.GstPercent,
                 TaxAmount = _p.TaxAmount,
                 TotalAmount = _p.TotalAmount,
@@ -206,16 +295,20 @@ namespace SageUserApi.AppFunctions
         {
             StringBuilder _sqlQuery = new StringBuilder();
             _sqlQuery.Append(" SELECT s.SaleNumber, s.CreatedAtUtc, s.StartDate, s.RenewalDate, s.DurationUnit, s.DurationCount, s.FreeMonths, ");
-            _sqlQuery.Append("        s.Quantity, s.UnitPrice, s.ListAmount, s.DiscountAmount, s.SaleAmount, s.GstPercent, s.TaxAmount, s.TotalAmount, ");
-            _sqlQuery.Append("        s.OrderWording, s.IncludedItemQuantity, ");
+            _sqlQuery.Append("        s.Quantity, s.UnitPrice, s.ListAmount, s.DiscountAmount, s.SaleAmount, s.OtcAmount, s.GstPercent, s.TaxAmount, s.TotalAmount, s.PriceNote, ");
+            _sqlQuery.Append("        s.OrderWording, s.IncludedItemQuantity, s.QuoteStatus, ");
             _sqlQuery.Append("        s.PrimaryContactName, s.PrimaryContactDesignation, s.PrimaryContactEmail, s.PrimaryContactPhone, ");
-            _sqlQuery.Append("        c.Name AS CustomerName, p.Code AS ProductCode, ");
+            _sqlQuery.Append("        c.Name AS CustomerName, p.Code AS ProductCode, pmod.Name AS ModuleName, ");
+            _sqlQuery.Append("       " + LogoColumns + ", ");
             _sqlQuery.Append("        bf.Name AS BillingFrequency, bm.Name AS BillingMethod, pm.Name AS PaymentMethod, pt.Name AS PaymentTerm, cy.Name AS Currency, ");
-            // POC: the seller's manager; a manager's own order shows the manager.
-            _sqlQuery.Append("        LTRIM(RTRIM(CONCAT(poc.FirstName, ' ', poc.LastName))) AS PocName, poc.Email AS PocEmail ");
+            // POC: the one kept with the order (i2k2 sign-in, DDL 048); else the seller's manager, and a manager's own
+            // order shows the manager.
+            _sqlQuery.Append("        CASE WHEN s.PocName IS NOT NULL OR s.PocEmail IS NOT NULL THEN s.PocName ELSE LTRIM(RTRIM(CONCAT(poc.FirstName, ' ', poc.LastName))) END AS PocName, ");
+            _sqlQuery.Append("        CASE WHEN s.PocName IS NOT NULL OR s.PocEmail IS NOT NULL THEN s.PocEmail ELSE poc.Email END AS PocEmail ");
             _sqlQuery.Append(" FROM dbo.Sales s ");
             _sqlQuery.Append(" JOIN dbo.Customers c ON c.Id = s.CustomerId ");
             _sqlQuery.Append(" JOIN dbo.Products p ON p.Id = s.ProductId ");
+            _sqlQuery.Append(" LEFT JOIN dbo.ProductModules pmod ON pmod.Id = s.ModuleId ");
             _sqlQuery.Append(" JOIN dbo.SalesUsers poc ON poc.Id = ISNULL(s.ManagerId, s.SalesUserId) ");
             _sqlQuery.Append(" LEFT JOIN dbo.MasterValues bf ON bf.Id = s.BillingFrequencyId ");
             _sqlQuery.Append(" LEFT JOIN dbo.MasterValues bm ON bm.Id = s.BillingMethodId ");
@@ -245,6 +338,7 @@ namespace SageUserApi.AppFunctions
             return new OrderFormPdfData
             {
                 SaleNumber = _row.GetText("SaleNumber"),
+                DocumentName = _row.GetText("QuoteStatus") is "Pending" or "Rejected" ? "Quotation" : "Order form",
                 OrderDate = DateOnly.FromDateTime(_createdUtc.AddMinutes(330)),
                 StartDate = _row.GetDate("StartDate"),
                 EndDate = _row.GetDate("RenewalDate").AddDays(-1),
@@ -268,14 +362,18 @@ namespace SageUserApi.AppFunctions
                 Currency = _row.GetText("Currency"),
                 Quantity = _row.GetInt("Quantity"),
                 UnitPrice = _row.GetDecimal("UnitPrice"),
+                PriceNote = _row.GetText("PriceNote"),
                 ListAmount = _row.GetDecimal("ListAmount"),
                 DiscountAmount = _row.GetDecimal("DiscountAmount"),
                 SaleAmount = _row.GetDecimal("SaleAmount"),
+                OtcAmount = _row.GetDecimal("OtcAmount"),
                 GstPercent = _row.GetDecimal("GstPercent"),
                 TaxAmount = _row.GetDecimal("TaxAmount"),
                 TotalAmount = _row.GetDecimal("TotalAmount"),
                 IncludedItemQuantity = _row.GetNullableInt("IncludedItemQuantity"),
-                Wording = _wording
+                Wording = _wording,
+                ModuleName = _row.GetText("ModuleName"),
+                ProductLogo = LogoOf(_row)
             };
         }
     }

@@ -13,8 +13,8 @@ export const settingRoutes: Routes = [
   },
   {
     path: 'masters',
-    title: 'Order form lists - Sage Admin',
-    data: { access_perms: [Perm.SettingView], title: 'Order form lists' },
+    title: 'Lists - Sage Admin',
+    data: { access_perms: [Perm.SettingView], title: 'Lists' },
     canActivate: [PermissionGuard],
     loadComponent: () => import('./masters-list/masters-list.component').then((m) => m.MastersList),
   },

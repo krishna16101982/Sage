@@ -1,5 +1,7 @@
 -- User Panel > Home (lead dashboard): every figure in one pass over the leads that are not deleted.
--- @Mine = 1 counts only the leads @ActorSalesUserId created, generated or is assigned to; 0 = every lead (everyone sees all).
+-- @Mine = 1 counts only the leads @ActorSalesUserId created, generated or is assigned to; 0 = every lead they see in Lead
+-- Records (theirs, and for a sales manager their team's too: dbo.fn_SalesUserCircle).
+-- @SeeAll = 1 (Admin dashboard, with @Mine = 0) counts every lead.
 -- One row per figure: Section, Id / Code / Name, SortOrder, Total (leads), Won (leads), Revenue (monthly expected revenue
 -- of the Won leads, INR).
 --   Total    one row: all leads, won leads, won revenue.
@@ -10,7 +12,8 @@
 --   Product  one row per product with won leads: won count and won revenue (the "product breakdown").
 CREATE OR ALTER PROCEDURE dbo.usp_Lead_Summary
     @ActorSalesUserId  BIGINT,
-    @Mine              BIT = 0
+    @Mine              BIT = 0,
+    @SeeAll            BIT = 0
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -27,6 +30,8 @@ BEGIN
         FROM dbo.Leads ld
         WHERE ld.IsDeleted = 0
           AND (ISNULL(@Mine, 0) = 0 OR @ActorSalesUserId IN (ld.CreatedBySalesUserId, ld.GeneratedBySalesUserId, ld.AssignedSalesUserId))
+          AND (ISNULL(@SeeAll, 0) = 1 OR EXISTS (SELECT 1 FROM dbo.fn_SalesUserCircle(@ActorSalesUserId) c
+                      WHERE c.Id IN (ld.CreatedBySalesUserId, ld.GeneratedBySalesUserId, ld.AssignedSalesUserId)))
     )
     SELECT 'Total' AS Section, 0 AS Id, CAST(NULL AS VARCHAR(20)) AS Code, N'All leads' AS Name, 0 AS SortOrder,
            COUNT(*) AS Total, ISNULL(SUM(IsWon), 0) AS Won, ISNULL(SUM(WonRevenue), 0) AS Revenue

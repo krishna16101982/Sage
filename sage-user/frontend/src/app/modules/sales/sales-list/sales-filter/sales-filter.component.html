@@ -1,4 +1,5 @@
-<input class="field field-inline w-64" aria-label="Search order forms" placeholder="Search company, sale number, lead ID or product"
+<input class="field field-inline w-64" [attr.aria-label]="quotes() ? 'Search quotations' : 'Search order forms'"
+       [placeholder]="quotes() ? 'Search company, quotation number, lead ID or product' : 'Search company, sale number, lead ID or product'"
        [(ngModel)]="search" (ngModelChange)="changed(true)" />
 @if (members().length > 0) {
   <select class="field field-inline" aria-label="Filter by sales person" [(ngModel)]="sellerId" (ngModelChange)="changed(false)">
@@ -6,13 +7,16 @@
     @for (m of members(); track m.id) { <option [value]="m.id">{{ m.name }}{{ m.status === 'Active' ? '' : ' (' + m.status + ')' }}</option> }
   </select>
 }
-<select class="field field-inline" aria-label="Filter by status" [(ngModel)]="status" (ngModelChange)="changed(false)">
-  <option value="">Any status</option>
-  <option value="Active">Active</option>
-  <option value="Cancelled">Cancelled</option>
-</select>
+@if (quotes()) {
+  <select class="field field-inline" aria-label="Filter by quotation status" [(ngModel)]="quoteStatus" (ngModelChange)="changed(false)">
+    <option value="">Any quotation status</option>
+    <option value="Pending">Pending</option>
+    <option value="Approved">Approved</option>
+    <option value="Rejected">Rejected</option>
+  </select>
+}
 <span class="row-tight text-sm">
-  Sold
+  {{ quotes() ? 'Generated' : 'Sold' }}
   <input class="field field-inline" type="date" aria-label="Sold from" [(ngModel)]="soldFrom" (ngModelChange)="changed(false)" />
   to
   <input class="field field-inline" type="date" aria-label="Sold to" [(ngModel)]="soldTo" (ngModelChange)="changed(false)" />

@@ -3,21 +3,18 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Alert } from '../../../component/alert/alert';
 import { Modal } from '../../../component/modal/modal';
+import { MessageService } from '../../../services/message/message.service';
 import { Pagination } from '../../../component/pagination/pagination';
 import { LeadsService } from '../../../services/leads/leads.service';
 import { errorText } from '../../../services/rest/global-rest-service';
 import type { PagedResult } from '../../../shared/interfaces/api.interface';
-import type { Lead, LeadAging, LeadOptions } from '../../../shared/interfaces/lead.interface';
-import { formatInr } from '../../../shared/utils/format';
-import { LeadDialog } from '../lead-dialog/lead-dialog.component';
+import type { Lead, LeadOptions } from '../../../shared/interfaces/lead.interface';
 
 /** Filters of the list (sent to the API; the database pages and filters). */
 interface LeadFilters {
   search: string;
   statusId: number | null;
-  aging: LeadAging | null;
   assignedId: string | null;
-  generatedById: string | null;
   productId: number | null;
   from: string;
   to: string;
@@ -26,13 +23,14 @@ interface LeadFilters {
 const PAGE_SIZE = 25;
 
 /**
- * /leads — Lead Records. Every sales user sees every lead. Filters, sorting and paging happen in the database
- * (dbo.usp_Lead_GetPaged); the page only shows one page at a time. Rows offer View, Edit (creator and their manager),
- * New Order (Won leads with no order yet) and Delete (managers).
+ * /leads — Lead Records. A sales user sees their own leads (created, generated or assigned), a manager also their team's. Filters, sorting and paging happen in the database
+ * (dbo.usp_Lead_GetPaged); the page only shows one page at a time. New Lead opens /leads/new; View / Edit open the lead's
+ * details page /leads/:id (editable for the creator and their manager). Generate Quote (Proposal leads with no order and no quotation waiting: opens the order form as a quotation) and
+ * Delete (managers).
  */
 @Component({
   selector: 'app-leads-list',
-  imports: [FormsModule, RouterLink, Alert, Modal, Pagination, LeadDialog],
+  imports: [FormsModule, RouterLink, Alert, Modal, Pagination],
   templateUrl: './leads-list.component.html',
   styles: [`
     .lead-filters { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
@@ -42,44 +40,39 @@ const PAGE_SIZE = 25;
     .pill::before { content: ''; width: 0.4rem; height: 0.4rem; border-radius: 50%; background: currentColor; }
     .pill-OPEN { background: #eef2ff; color: #4f46e5; }
     .pill-WARM { background: #fef3c7; color: #b45309; }
+    .pill-DEMO { background: #ecfeff; color: #0e7490; }
+    .pill-POC { background: #fdf4ff; color: #a21caf; }
+    .pill-PROPOSAL { background: #fff7ed; color: #c2410c; }
     .pill-WON { background: #ecfdf5; color: #047857; }
     .pill-LOST { background: #fef2f2; color: #dc2626; }
     .pill-HOLD { background: #f1f5f9; color: #475569; }
     .pill-DISQUALIFIED { background: #f1f5f9; color: #334155; }
-    .aging-lt7 { color: #047857; }
-    .aging-7to30 { color: var(--color-text-muted); }
-    .aging-31to60 { color: #c2410c; }
-    .aging-gt60 { color: #dc2626; font-weight: 500; }
     .lead-actions { display: flex; gap: 0.75rem; white-space: nowrap; }
   `],
 })
 export class LeadsList implements OnInit, OnDestroy {
   private readonly service = inject(LeadsService);
   private readonly router = inject(Router);
-  protected readonly inr = formatInr;
+  private readonly messages = inject(MessageService);
 
   readonly options = signal<LeadOptions | null>(null);
   readonly data = signal<PagedResult<Lead> | null>(null);
   readonly loading = signal(true);
   readonly error = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
-  filters: LeadFilters = { search: '', statusId: null, aging: null, assignedId: null, generatedById: null, productId: null, from: '', to: '' };
+  filters: LeadFilters = { search: '', statusId: null, assignedId: null, productId: null, from: '', to: '' };
   page = 1;
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
 
-  /** The open dialog: a new lead, or one lead in view / edit. */
-  readonly dialog = signal<{ mode: 'new' | 'view' | 'edit'; lead: Lead | null } | null>(null);
   readonly deleting = signal<Lead | null>(null);
   readonly deleteBusy = signal(false);
   readonly deleteError = signal<string | null>(null);
 
-  protected readonly agingChoices: { value: LeadAging; label: string }[] = [
-    { value: 'lt7', label: '< 7 days' }, { value: '7to30', label: '7-30 days' }, { value: '31to60', label: '31-60 days' }, { value: 'gt60', label: '> 60 days' },
-  ];
   /** Everyone who may appear on a lead (inactive people stay in the filters). */
   readonly people = computed(() => this.options()?.salesUsers ?? []);
 
   async ngOnInit(): Promise<void> {
+    this.notice.set(this.messages.take());
     this.service.options().then((o) => this.options.set(o), (err) => this.error.set(errorText(err, 'Unable to load the lead lists.')));
     await this.load();
   }
@@ -96,9 +89,7 @@ export class LeadsList implements OnInit, OnDestroy {
       this.data.set(await this.service.list({
         search: f.search.trim() || undefined,
         statusId: f.statusId ?? undefined,
-        aging: f.aging ?? undefined,
         assignedId: f.assignedId ?? undefined,
-        generatedById: f.generatedById ?? undefined,
         productId: f.productId ?? undefined,
         from: f.from || undefined,
         to: f.to || undefined,
@@ -129,27 +120,13 @@ export class LeadsList implements OnInit, OnDestroy {
     return ((this.data()?.page ?? 1) - 1) * (this.data()?.pageSize ?? PAGE_SIZE) + index + 1;
   }
 
-  agingBucket(days: number): LeadAging {
-    return days < 7 ? 'lt7' : days <= 30 ? '7to30' : days <= 60 ? '31to60' : 'gt60';
+  /** "S-2026-000070" -> "000070": the order's running number, without the prefix and year. */
+  orderNo(saleNumber: string): string {
+    return saleNumber.split('-').pop() || saleNumber;
   }
 
-  agingText(days: number): string {
-    return this.agingChoices.find((c) => c.value === this.agingBucket(days))!.label;
-  }
-
-  open(mode: 'new' | 'view' | 'edit', lead: Lead | null = null): void {
-    this.notice.set(null);
-    this.dialog.set({ mode, lead });
-  }
-
-  async saved(event: { lead: Lead; message: string }): Promise<void> {
-    this.dialog.set(null);
-    this.notice.set(event.message);
-    await this.load();
-  }
-
-  newOrder(lead: Lead): void {
-    this.router.navigate(['/sales/order-form'], { queryParams: { leadId: lead.id } });
+  generateQuote(lead: Lead): void {
+    this.router.navigate(['/sales/order-form'], { queryParams: { leadId: lead.id, quote: 1 } });
   }
 
   async confirmDelete(): Promise<void> {

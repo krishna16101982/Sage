@@ -5,15 +5,19 @@ import { Alert } from '../../../component/alert/alert';
 import { AuthService } from '../../../services/auth/auth.service';
 import { errorText } from '../../../services/rest/global-rest-service';
 
-/** /login — sign in with username or email and password. */
+/** /login — sign in with username or email and password, or with the i2k2 email and password (server setting LoginSource). */
 @Component({
   selector: 'app-login-prompt',
   imports: [FormsModule, RouterLink, Alert],
   templateUrl: './login-prompt.html',
 })
 export class LoginPrompt {
-  private readonly auth = inject(AuthService);
+  protected readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+
+  constructor() {
+    void this.auth.ensureOptions(); // the i2k2 labels, even when the API was restarting as the page opened
+  }
   username = '';
   password = '';
   readonly error = signal<string | null>(null);

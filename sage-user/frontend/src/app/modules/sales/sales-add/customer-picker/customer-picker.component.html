@@ -14,13 +14,31 @@
 } @else {
   <div class="stack-sm">
     <div class="row">
-      <input class="field field-inline w-72" aria-label="Search companies" placeholder="Type at least 2 letters of the name, phone or GSTIN"
+      <input class="field field-inline w-72" aria-label="Search companies" [placeholder]="i2k2() ? 'Type at least 3 letters of the company name' : 'Type at least 2 letters of the name, phone or GSTIN'"
              [(ngModel)]="search" (ngModelChange)="changed()" />
       <button type="button" class="btn btn-secondary" (click)="adding.set(true)">Add new company</button>
     </div>
     @if (error()) { <p class="text-sm text-danger">{{ error() }}</p> }
-    @if (searching()) { <p class="hint">Searching...</p> }
-    @if (results(); as list) {
+    @if (searching()) { <p class="hint">Searching{{ i2k2() ? ' i2k2' : '' }}...</p> }
+    @if (picking()) { <p class="hint">Getting the company from i2k2...</p> }
+    @if (i2k2()) {
+      @if (i2k2Results(); as list) {
+        @if (list.length === 0) {
+          <p class="hint">i2k2 has no company matching "{{ search }}". Use <strong>Add new company</strong>.</p>
+        } @else {
+          <ul class="card card-list" aria-label="Companies in i2k2">
+            @for (m of list; track m.i2k2CompanyId) {
+              <li>
+                <button type="button" class="link-button text-left" style="text-decoration: none" [disabled]="picking()" (click)="chooseI2k2(m)">
+                  <span class="font-medium">{{ m.name }}</span>
+                  <span class="hint"> {{ m.contactName ?? '' }}{{ m.contactName ? ' · ' : '' }}{{ m.sageId ? 'in Sage' : 'i2k2' }}</span>
+                </button>
+              </li>
+            }
+          </ul>
+        }
+      }
+    } @else if (results(); as list) {
       @if (list.length === 0) {
         <p class="hint">No company matches "{{ search }}". Use <strong>Add new company</strong>.</p>
       } @else {

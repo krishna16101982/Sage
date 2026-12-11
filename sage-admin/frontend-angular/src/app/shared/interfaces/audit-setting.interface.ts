@@ -56,3 +56,20 @@ export interface Setting {
   updatedAtUtc: string | null;
   updatedByName: string | null;
 }
+
+/** GET /api/admin/company-api/check: logging in to the i2k2 company API. */
+export interface CompanyApiCheck {
+  /** The CompanyApi settings are filled in. */
+  configured: boolean;
+  connected: boolean;
+  message: string;
+  userId: string | null;
+  name: string | null;
+  email: string | null;
+  isManager: boolean;
+  loggedInAtUtc: string | null;
+  /** The API's response_code when it refused. */
+  responseCode: number | null;
+  /** The HTTP status when the server answered with an error page (404 = wrong address). */
+  httpStatus: number | null;
+}

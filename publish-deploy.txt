@@ -1,0 +1,156 @@
+#####################################################################################################################
+#  Sage - publish on your PC, deploy on the server
+#  Use it for every release. Run the commands yourself in PowerShell, one block at a time, top to bottom.
+#
+#  Each time, change only:
+#    - $release (the date) at the start of PART 1 and PART 2
+#    - in PART 1 step 6: the SQL release scripts (backend\database\Releases) that are new since the last deploy
+#####################################################################################################################
+
+
+=====================================================================================================================
+ PART 1 - ON YOUR PC: publish the 4 projects into one zip
+=====================================================================================================================
+ Close Visual Studio and other big programs first: the panel builds need memory.
+
+# ---- 1. Release name and an empty folder ----
+$release = '2026-11-30'
+$deploy  = "D:\SageDeploy\$release"
+
+if (Test-Path $deploy) { Remove-Item $deploy -Recurse -Force }
+
+New-Item -ItemType Directory -Force "$deploy\Database\Releases", "$deploy\Database\Scripts", "$deploy\Database\Logos" | Out-Null
+
+
+# ---- 2. Admin API ----
+dotnet publish D:\Project\Sage\sage-admin\backend\src\SageAdminApi.csproj -c Release -o "$deploy\AdminAPI"
+
+
+# ---- 3. User API ----
+dotnet publish D:\Project\Sage\sage-user\backend\src\SageUserApi.csproj -c Release -o "$deploy\UserAPI"
+
+
+# ---- 4. Admin Panel (production build: adminapi.new.ocpwebserver.com) ----
+cd D:\Project\Sage\sage-admin\frontend-angular
+
+npm run build
+
+Copy-Item -Recurse dist\sage-admin-angular\browser "$deploy\AdminPanel"
+
+
+# ---- 5. User Panel (production build: userapi.new.ocpwebserver.com) ----
+cd D:\Project\Sage\sage-user\frontend
+
+npm run build
+
+Copy-Item -Recurse dist\sage-user-angular\browser "$deploy\UserPanel"
+
+
+# ---- 6. Database: the SQL release scripts NOT yet run on the server (edit this list each time) ----
+$sqlReleases = @(
+    '2026-11-27_ProductModules_Logos.sql',
+    '2026-11-30_Customers_ContactDesignation.sql'
+)
+
+foreach ($f in $sqlReleases) { Copy-Item "D:\Project\Sage\sage-admin\backend\database\Releases\$f" "$deploy\Database\Releases" }
+
+# The logo move script and its logo files (safe to send every time; it only moves logos that are not files yet)
+Copy-Item D:\Project\Sage\sage-admin\backend\database\Scripts\Move-Logos.ps1 "$deploy\Database\Scripts"
+
+Copy-Item D:\Project\Sage\sage-admin\backend\database\Logos\*.png "$deploy\Database\Logos"
+
+
+# ---- 7. Check: AdminAPI, UserAPI, AdminPanel, UserPanel, Database ----
+Get-ChildItem $deploy
+
+Get-ChildItem "$deploy\Database\Releases"
+
+
+# ---- 8. One zip for the server ----
+Compress-Archive -Path "$deploy\*" -DestinationPath "D:\SageDeploy\sage-$release.zip" -Force
+
+# Copy D:\SageDeploy\sage-<release>.zip to the server's D:\SageDeploy folder (Remote Desktop: copy, then paste there).
+
+
+=====================================================================================================================
+ PART 2 - ON THE SERVER: PowerShell "Run as administrator"
+=====================================================================================================================
+
+# ---- 1. Release name and unpack ----
+$release = '2026-11-30'
+$deploy  = "D:\SageDeploy\$release"
+
+Expand-Archive -Path "D:\SageDeploy\sage-$release.zip" -DestinationPath $deploy -Force
+
+Get-ChildItem $deploy -Recurse | Unblock-File
+
+
+# ---- 2. Back up the database (to SQL Server's backup folder) ----
+sqlcmd -S '.\SQLEXPRESS' -E -C -Q "BACKUP DATABASE SageAdmin_Dev TO DISK = N'SageAdmin_Dev_$release.bak' WITH INIT, COPY_ONLY"
+#   Must say "BACKUP DATABASE successfully processed". Stop here if it does not.
+
+
+# ---- 3. Stop IIS (running APIs lock their files) ----
+iisreset /stop
+
+
+# ---- 4. SQL release scripts, oldest first; stops at the first error ----
+Get-ChildItem "$deploy\Database\Releases\*.sql" | Sort-Object Name | ForEach-Object {
+    Write-Host "== $($_.Name)"
+    sqlcmd -S '.\SQLEXPRESS' -E -d SageAdmin_Dev -C -b -I -i $_.FullName
+    if ($LASTEXITCODE -ne 0) { throw "SQL script failed: $($_.Name) - fix it, or restore the backup, before going on." }
+}
+#   Each script ends with "Release ... applied." (all release scripts are safe to run twice)
+
+
+# ---- 5. Copy the 4 apps (keeps the server's own settings files) ----
+robocopy "$deploy\AdminAPI"   D:\Sage\AdminAPI\backend    /E /XF web.config appsettings.Local.json companyapi-endpoints.json
+
+robocopy "$deploy\UserAPI"    D:\Sage\UserAPI\backend     /E /XF web.config appsettings.Local.json companyapi-endpoints.json
+
+robocopy "$deploy\AdminPanel" D:\Sage\AdminPanel\frontend /E /XF app-settings.json
+
+robocopy "$deploy\UserPanel"  D:\Sage\UserPanel\frontend  /E /XF app-settings.json
+#   robocopy exit codes 0-7 are OK; 8 or more = something was not copied (look at the lines marked ERROR).
+
+
+# ---- 6. Logo folder (FIRST DEPLOY ONLY - skip next time) ----
+New-Item -ItemType Directory -Force D:\storage\assets\logos | Out-Null
+
+# The app pool names of the two APIs:
+& "$env:windir\system32\inetsrv\appcmd.exe" list app
+
+# Write access for both API app pools (put the pool names from the list above in place of <...>):
+icacls D:\storage /grant "IIS AppPool\<AdminAPI pool name>:(OI)(CI)M"
+
+icacls D:\storage /grant "IIS AppPool\<UserAPI pool name>:(OI)(CI)M"
+
+# Old logo files the User API no longer reads:
+Remove-Item D:\Sage\UserAPI\backend\Assets\OrderForm\product-*.png -ErrorAction SilentlyContinue
+
+
+# ---- 7. Move logos into the logo folder (safe every time: logos already there are left alone) ----
+cd "$deploy\Database\Scripts"
+
+powershell -ExecutionPolicy Bypass -File .\Move-Logos.ps1 -Server '.\SQLEXPRESS' -Database SageAdmin_Dev -LogoFolder 'D:\storage\assets\logos' -SourceFolder "$deploy\Database\Logos" -WhatIf
+#   Read what it would do, then run it for real:
+
+powershell -ExecutionPolicy Bypass -File .\Move-Logos.ps1 -Server '.\SQLEXPRESS' -Database SageAdmin_Dev -LogoFolder 'D:\storage\assets\logos' -SourceFolder "$deploy\Database\Logos"
+
+Get-ChildItem D:\storage\assets\logos
+
+
+# ---- 8. Start IIS ----
+iisreset /start
+
+
+=====================================================================================================================
+ PART 3 - CHECK
+=====================================================================================================================
+ 1. Sign in: http://adminpanel.new.ocpwebserver.com and http://userpanel.new.ocpwebserver.com
+ 2. An API answers: http://adminapi.new.ocpwebserver.com/api/admin/auth/me -> 401 JSON = running
+                    (500.30 = did not start: Event Viewer > Windows Logs > Application, fix, then iisreset)
+ 3. Try what this release changed (new order form, PDF / Word, product form, companies ...).
+
+ Undo the database: SSMS > Databases > Restore > SageAdmin_Dev_<release>.bak
+ Undo the apps:     deploy the previous D:\SageDeploy\<previous release> folder the same way (PART 2 step 5).

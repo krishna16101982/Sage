@@ -21,6 +21,8 @@ namespace SageUserApi.Models
         public decimal MaxDiscountPercent { get; set; } = 100;
         public int MaxBackdateDays { get; set; } = 365;
         public List<MasterOption> BillingFrequencies { get; set; } = new List<MasterOption>();
+        /// <summary>The "Paid months" drop-down (Admin > Settings > Lists): Code = number of months, Name = what it shows.</summary>
+        public List<MasterOption> PaidMonths { get; set; } = new List<MasterOption>();
         public List<MasterOption> BillingMethods { get; set; } = new List<MasterOption>();
         public List<MasterOption> PaymentMethods { get; set; } = new List<MasterOption>();
         public List<MasterOption> PaymentTerms { get; set; } = new List<MasterOption>();
@@ -79,9 +81,15 @@ namespace SageUserApi.Models
         /// <summary>True when the sale was recorded with the order form.</summary>
         public bool HasOrderForm { get; set; }
         public decimal GstPercent { get; set; }
+        /// <summary>GST on SaleAmount + OtcAmount.</summary>
         public decimal TaxAmount { get; set; }
-        /// <summary>SaleAmount + TaxAmount.</summary>
+        /// <summary>SaleAmount + OtcAmount + TaxAmount.</summary>
         public decimal TotalAmount { get; set; }
+        /// <summary>One Time Charge (DDL 049), before GST; 0 = none.</summary>
+        public decimal OtcAmount { get; set; }
+        /// <summary>The price list's unit price for the paid term when the order was saved (DDL 049); null = older orders
+        /// (the sale's UnitPrice). The sale's UnitPrice is the Sale Price.</summary>
+        public decimal? PriceListUnitPrice { get; set; }
         public int FreeMonths { get; set; }
         public string BillingFrequency { get; set; }
         public string BillingMethod { get; set; }
@@ -103,6 +111,9 @@ namespace SageUserApi.Models
         public long CategoryId { get; set; }
         public long ProductId { get; set; }
         public long PlanId { get; set; }
+        /// <summary>Module / Solution of the order (DDL 037), or null.</summary>
+        public long? ModuleId { get; set; }
+        public string ModuleName { get; set; }
         public int? BillingFrequencyId { get; set; }
         public int? BillingMethodId { get; set; }
         public int? PaymentMethodId { get; set; }

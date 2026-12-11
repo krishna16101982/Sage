@@ -28,7 +28,8 @@ export class PrimaryHeader {
   readonly results = computed(() => {
     const q = this.query().trim().toLowerCase();
     if (!q) return [];
-    return NAV_ITEMS.filter((i) => (!i.managerOnly || this.auth.isManager()) && `${i.label} ${i.section}`.toLowerCase().includes(q)).slice(0, 8);
+    const canChangePassword = this.auth.options().canChangePassword;
+    return NAV_ITEMS.filter((i) => (!i.managerOnly || this.auth.isManager()) && (!i.sagePasswordOnly || canChangePassword) && `${i.label} ${i.section}`.toLowerCase().includes(q)).slice(0, 8);
   });
 
   constructor() {

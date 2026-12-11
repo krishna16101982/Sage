@@ -1,0 +1,41 @@
+<section class="card">
+  <header class="card-header row">
+    <div class="stack-xs">
+      <h2 class="section-title">Order form wording</h2>
+      <p class="hint">
+        This product's own standard text on its order form PDF / Word. Empty = the general text of Settings → Order form wording.
+        @if (ownCount() > 0) { {{ ownCount() }} section(s) use this product's own text. }
+      </p>
+    </div>
+    <span class="spacer"></span>
+    <button type="button" class="link-button text-sm" [attr.aria-expanded]="open()" (click)="open.set(!open())">{{ open() ? 'Hide' : 'Show' }}</button>
+  </header>
+  @if (open()) {
+    <form class="card-body stack-sm" (ngSubmit)="save()">
+      @if (error()) { <app-alert kind="error">{{ error() }}</app-alert> }
+      @if (notice()) { <app-alert kind="success">{{ notice() }}</app-alert> }
+      @for (s of sections(); track s.key) {
+        <div class="field-label stack-xs">
+          <span class="row-tight">
+            <span>{{ s.label }}</span>
+            @if (values[s.key]) { <span class="badge badge-success">Own text</span> } @else { <span class="text-xs text-muted">General text</span> }
+            <span class="spacer"></span>
+            @if (canEdit && !values[s.key] && s.standard) {
+              <button type="button" class="link-button text-xs" (click)="copyStandard(s)">Copy general text to change it</button>
+            }
+            @if (canEdit && values[s.key]) {
+              <button type="button" class="link-button text-xs" (click)="values[s.key] = ''">Use general text</button>
+            }
+          </span>
+          <textarea class="field" [name]="'w-' + s.key" [rows]="rows(s)" maxlength="4000" [disabled]="!canEdit"
+                    [placeholder]="s.standard ?? ''" [(ngModel)]="values[s.key]"></textarea>
+        </div>
+      }
+      @if (canEdit) {
+        <div class="row-tight"><span class="spacer"></span>
+          <button type="submit" class="btn btn-primary" [disabled]="busy()">{{ busy() ? 'Saving...' : 'Save wording' }}</button>
+        </div>
+      }
+    </form>
+  }
+</section>

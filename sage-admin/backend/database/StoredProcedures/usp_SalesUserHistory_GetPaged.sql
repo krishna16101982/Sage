@@ -15,7 +15,7 @@ BEGIN
     SELECT @TotalCount = COUNT(*)
     FROM dbo.AuditLogs a
     WHERE a.EntityType = 'SalesUser'
-      AND a.Action IN ('Create', 'Update', 'StatusChange', 'CreateTeamMember', 'TeamMemberStatus', 'CancelPermission')
+      AND a.Action IN ('Create', 'Update', 'StatusChange', 'CreateTeamMember', 'TeamMemberStatus', 'CancelPermission', 'I2k2Sync')
       AND (@entityId IS NULL OR a.EntityId = @entityId)
     OPTION (RECOMPILE);
 
@@ -26,7 +26,7 @@ BEGIN
     LEFT JOIN dbo.AdminUsers au ON au.Id = a.ActorUserId
     LEFT JOIN dbo.SalesUsers su ON su.PublicId = TRY_CAST(a.EntityId AS UNIQUEIDENTIFIER)
     WHERE a.EntityType = 'SalesUser'
-      AND a.Action IN ('Create', 'Update', 'StatusChange', 'CreateTeamMember', 'TeamMemberStatus', 'CancelPermission')
+      AND a.Action IN ('Create', 'Update', 'StatusChange', 'CreateTeamMember', 'TeamMemberStatus', 'CancelPermission', 'I2k2Sync')
       AND (@entityId IS NULL OR a.EntityId = @entityId)
     ORDER BY a.Id DESC
     OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY

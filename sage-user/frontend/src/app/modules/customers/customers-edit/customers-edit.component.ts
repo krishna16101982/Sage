@@ -13,7 +13,7 @@ import { CustomersForm } from '../customers-form/customers-form.component';
   selector: 'app-customers-edit',
   imports: [Alert, PageHeader, CustomersForm],
   template: `
-    <div class="stack max-w-3xl">
+    <div class="stack max-w-5xl">
       <app-page-header [title]="title()" backLink="/customers/list" />
       @if (error()) { <app-alert kind="error">{{ error() }}</app-alert> }
       @if (!customer() && !error()) { <p class="text-sm text-muted">Loading...</p> }

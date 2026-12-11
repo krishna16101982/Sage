@@ -39,6 +39,7 @@ BEGIN
     JOIN dbo.Customers cu ON cu.Id = s.CustomerId
     JOIN dbo.Products p ON p.Id = s.ProductId
     WHERE (@sellerId IS NULL OR s.SalesUserId = @sellerId)
+      AND (s.QuoteStatus IS NULL OR s.QuoteStatus = 'Approved')   -- orders only: not quotations waiting or rejected (DDL 056)
       AND (@managerId IS NULL OR s.ManagerId = @managerId OR s.SalesUserId = @managerId)
       AND (@customerId IS NULL OR s.CustomerId = @customerId)
       AND (@Status IS NULL OR s.Status = @Status)
@@ -48,7 +49,7 @@ BEGIN
     OPTION (RECOMPILE);
 
     SELECT s.PublicId, s.SaleNumber, cu.PublicId AS CustomerPublicId, cu.Name AS CustomerName, c.Name AS CategoryName,
-           p.Name AS ProductName, pl.Name AS PlanName,
+           p.Name AS ProductName, pl.Name AS PlanName, pm.Name AS ModuleName,
            su.PublicId AS SellerPublicId, CONCAT(su.FirstName, N' ', su.LastName) AS SellerName, su.Role AS SellerRole,
            CASE WHEN mg.Id IS NULL THEN NULL ELSE CONCAT(mg.FirstName, N' ', mg.LastName) END AS ManagerName,
            s.Quantity, s.UnitPrice, s.UnitCost, s.ListAmount, s.SaleAmount, s.DiscountAmount, s.CostAmount,
@@ -63,10 +64,12 @@ BEGIN
     JOIN dbo.ProductCategories c ON c.Id = s.CategoryId
     JOIN dbo.Products p ON p.Id = s.ProductId
     JOIN dbo.ProductPlans pl ON pl.Id = s.PlanId
+    LEFT JOIN dbo.ProductModules pm ON pm.Id = s.ModuleId
     JOIN dbo.SalesUsers su ON su.Id = s.SalesUserId
     LEFT JOIN dbo.SalesUsers mg ON mg.Id = s.ManagerId
     LEFT JOIN dbo.SalesUsers cb ON cb.Id = s.CancelledBySalesUserId
     WHERE (@sellerId IS NULL OR s.SalesUserId = @sellerId)
+      AND (s.QuoteStatus IS NULL OR s.QuoteStatus = 'Approved')   -- orders only: not quotations waiting or rejected (DDL 056)
       AND (@managerId IS NULL OR s.ManagerId = @managerId OR s.SalesUserId = @managerId)
       AND (@customerId IS NULL OR s.CustomerId = @customerId)
       AND (@Status IS NULL OR s.Status = @Status)

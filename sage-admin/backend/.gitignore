@@ -4,5 +4,6 @@ obj/
 logs/
 *.user
 appsettings.Local.json
+companyapi-endpoints.json
 .env
 TestResults/

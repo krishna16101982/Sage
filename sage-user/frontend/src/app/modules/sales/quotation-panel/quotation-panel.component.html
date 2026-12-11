@@ -1,0 +1,32 @@
+<section class="card">
+  <div class="card-body stack-sm">
+    <h2 class="section-title">Quotation {{ sale().quoteNumber }}</h2>
+    <div class="field-label" role="radiogroup" aria-label="Quotation status">Quotation status
+      @if (sale().quoteStatus === 'Pending' && sale().status === 'Active') {
+        <div class="qd-choices">
+          <label class="qd-choice"><input type="radio" name="qpDecision" value="Pending" checked /> Pending</label>
+          <label class="qd-choice" [class.qd-off]="!signed()" [title]="signed() ? 'Make it an order' : 'Set the tracking status to Signed first'">
+            <input #approve type="radio" name="qpDecision" value="Approved" [disabled]="!signed()" (change)="choose('Approved', approve)" /> Approve</label>
+          <label class="qd-choice" [class.qd-off]="!signed()" [title]="signed() ? 'Close it as rejected' : 'Set the tracking status to Signed first'">
+            <input #reject type="radio" name="qpDecision" value="Rejected" [disabled]="!signed()" (change)="choose('Rejected', reject)" /> Reject</label>
+        </div>
+      } @else {
+        <div><span [class]="'badge qp-status quote-' + sale().quoteStatus">{{ sale().quoteStatus }}</span></div>
+      }
+    </div>
+    @if (sale().quoteDecidedAtUtc) {
+      <p class="text-sm">
+        {{ sale().quoteStatus }} by <strong>{{ sale().quoteDecidedByName }}</strong> on {{ when(sale().quoteDecidedAtUtc) }}.
+        @if (sale().quoteStatus === 'Approved') { It is order <span class="code">{{ sale().saleNumber }}</span> in Order forms. }
+      </p>
+    } @else {
+      <p class="hint">Not an order yet. Tracking: <strong>{{ sale().trackingName ?? 'Draft' }}</strong>. Once its document is Signed, choose Approve or Reject. Approved: it gets an order number, shows in Order forms and the lead becomes Won.</p>
+    }
+    @if (error()) { <app-alert kind="error">{{ error() }}</app-alert> }
+
+  </div>
+</section>
+
+@if (deciding(); as status) {
+  <app-quotation-status-modal [sale]="sale()" [status]="status" (closed)="deciding.set(null)" (done)="decided($event)" />
+}

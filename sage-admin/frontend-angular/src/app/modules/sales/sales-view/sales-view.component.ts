@@ -1,10 +1,12 @@
-import { Component, OnInit, inject, input, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Alert } from '../../../component/alert/alert';
+import { Pagination } from '../../../component/pagination/pagination';
 import { RichTextView } from '../../../component/rich-text-view/rich-text-view';
 import { errorText } from '../../../services/rest/global-rest-service';
 import { SalesService } from '../../../services/sales/sales.service';
-import type { Sale } from '../../../shared/interfaces/sale.interface';
+import type { PagedResult } from '../../../shared/interfaces/api.interface';
+import type { Sale, SaleUpdate } from '../../../shared/interfaces/sale.interface';
 import { formatDate } from '../../../shared/utils/dates';
 import { WORDING_SECTIONS } from '../../../shared/utils/order-wording';
 import { formatDateTime, formatDuration, formatInr } from '../../../shared/utils/format';
@@ -12,7 +14,7 @@ import { formatDateTime, formatDuration, formatInr } from '../../../shared/utils
 /** /sales/:id — one sale, read-only (sales are recorded and cancelled in the User Panel). */
 @Component({
   selector: 'app-sales-view',
-  imports: [RouterLink, Alert, RichTextView],
+  imports: [RouterLink, Alert, Pagination, RichTextView],
   templateUrl: './sales-view.component.html',
 })
 export class SalesView implements OnInit {
@@ -29,12 +31,31 @@ export class SalesView implements OnInit {
   readonly error = signal<string | null>(null);
   readonly pdfBusy = signal(false);
   readonly pdfError = signal<string | null>(null);
+  /** Still a quotation (Pending / Rejected): not an order, not in Sales. */
+  readonly isQuote = computed(() => {
+    const q = this.sale()?.quoteStatus;
+    return q === 'Pending' || q === 'Rejected';
+  });
+  /** The log: quotation generated, tracking status changes, approved / rejected, comments (20 a page). */
+  readonly updates = signal<PagedResult<SaleUpdate> | null>(null);
+  readonly updatesError = signal<string | null>(null);
 
   async ngOnInit(): Promise<void> {
     try {
       this.sale.set(await this.service.get(this.id()));
     } catch (err) {
       this.error.set(errorText(err, 'Sale not found.'));
+      return;
+    }
+    await this.loadUpdates(1);
+  }
+
+  async loadUpdates(page: number): Promise<void> {
+    this.updatesError.set(null);
+    try {
+      this.updates.set(await this.service.updates(this.id(), page, 20));
+    } catch (err) {
+      this.updatesError.set(errorText(err, 'The updates could not be loaded.'));
     }
   }
 

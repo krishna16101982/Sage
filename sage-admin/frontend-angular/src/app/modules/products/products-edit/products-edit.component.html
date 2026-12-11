@@ -1,6 +1,10 @@
-<div class="stack max-w-lg">
+<div class="stack max-w-3xl">
   <app-page-header title="Edit product" backLink="/products/list" />
   @if (error()) { <app-alert kind="error">{{ error() }}</app-alert> }
   @if (!product() && !error()) { <p class="text-sm text-muted">Loading...</p> }
-  @if (product(); as p) { <app-products-form [product]="p" [categories]="categories()" (saved)="saved($event)" /> }
+  @if (product(); as p) {
+    <app-products-form [product]="p" [categories]="categories()" (saved)="saved($event)" />
+    <app-product-modules [product]="p" />
+    <app-product-wording [productId]="p.id" />
+  }
 </div>

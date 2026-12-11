@@ -8,6 +8,7 @@ logs/
 
 # Local secrets / settings (never commit)
 appsettings.Local.json
+companyapi-endpoints.json
 .env
 .env.*
 !.env.example

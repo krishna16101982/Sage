@@ -12,6 +12,8 @@ export interface Sale {
   categoryName: string;
   productName: string;
   planName: string;
+  /** Module / Solution of the order, or null. */
+  moduleName: string | null;
   sellerId: string;
   sellerName: string;
   sellerRole: 'SalesPerson' | 'SalesManager';
@@ -40,10 +42,17 @@ export interface Sale {
   gstPercent: number;
   taxAmount: number;
   totalAmount: number;
+  /** One Time Charge, before GST (single-sale view; 0 in lists). */
+  otcAmount?: number;
+  /** The price list's unit price when the seller changed the Sale Price (unitPrice); null otherwise. */
+  priceListUnitPrice?: number | null;
   freeMonths: number;
   /** Order form tracking status (DRAFT, SENT_DOCUSIGN, SIGNED, CANCELLED) and its name; null for a sale from the simple page. */
   trackingCode: string | null;
   trackingName: string | null;
+  /** The quotation it came from (QT-…) and its status: Pending / Rejected while it is a quotation, Approved once an order. */
+  quoteNumber?: string | null;
+  quoteStatus?: string | null;
   /** Order-form details (single-sale view only; null for a sale from the simple page). */
   orderDetails?: AdminOrderDetails | null;
 }
@@ -94,4 +103,16 @@ export interface SellerOption {
   role: 'SalesPerson' | 'SalesManager';
   status: string;
   managerName: string | null;
+}
+
+/** One entry of a sale's log (GET /api/admin/sales/{id}/updates): quotation generated, tracking status, approved / rejected, comment. */
+export interface SaleUpdate {
+  id: number;
+  kind: 'Created' | 'Tracking' | 'Status' | 'Comment';
+  oldValue: string | null;
+  newValue: string | null;
+  /** Created: the old order number; Status: the order number when approved. */
+  note: string | null;
+  byName: string;
+  createdAtUtc: string;
 }

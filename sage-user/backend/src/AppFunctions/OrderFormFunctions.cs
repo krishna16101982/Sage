@@ -170,6 +170,7 @@ namespace SageUserApi.AppFunctions
                         case "PaymentMethod": _options.PaymentMethods.Add(_option); break;
                         case "PaymentTerm": _options.PaymentTerms.Add(_option); break;
                         case "Currency": _options.Currencies.Add(_option); break;
+                        case "PaidMonths": if (int.TryParse(_option.Code, out int _m) && _m >= 1 && _m <= 120) _options.PaidMonths.Add(_option); break;
                     }
                 }
                 return (_options, _functionReturn);
@@ -201,7 +202,10 @@ namespace SageUserApi.AppFunctions
                     _errors.Add(_maxBack == 0 ? "The start date cannot be in the past (company setting)." : $"The start date cannot be more than {_maxBack} days in the past (company setting).");
                 else if (_params.StartDate.Value > _today.AddYears(1)) _errors.Add(Msg.StartDateTooFarAhead);
             }
-            if (HasMoreThanTwoDecimals(_params.SaleAmount) || HasMoreThanTwoDecimals(_params.DiscountAmount)) _errors.Add(Msg.AmountDecimals);
+            if (HasMoreThanTwoDecimals(_params.SaleAmount) || HasMoreThanTwoDecimals(_params.DiscountAmount) || HasMoreThanTwoDecimals(_params.UnitPrice)
+                || HasMoreThanTwoDecimals(_params.SalePrice) || HasMoreThanTwoDecimals(_params.OtcAmount)) _errors.Add(Msg.AmountDecimals);
+            if (_params.SalePrice.HasValue && (_params.SalePrice <= 0 || _params.SalePrice > 100_000_000)) _errors.Add("The sale price must be more than 0.");
+            if (_params.OtcAmount < 0 || _params.OtcAmount > 100_000_000) _errors.Add("The one time charge must be from 0 to 100000000.");
             string _notes = Clean(_params.Notes);
             if (_notes != null && _notes.Length > 1000) _errors.Add(Msg.NotesTooLong);
 
@@ -227,7 +231,8 @@ namespace SageUserApi.AppFunctions
             // Free months, master values, discount limit, quantity, duration and renewal date are checked by the procedure.
             var _parameters = new List<SqlParameter>
             {
-                P("@CustomerPublicId", _params.CustomerId), P("@PlanId", _params.PlanId), P("@Quantity", _params.Quantity),
+                P("@CustomerPublicId", _params.CustomerId), P("@PlanId", _params.PlanId), P("@Quantity", _params.Quantity), P("@EnteredUnitPrice", _params.UnitPrice),
+                Money("@SalePrice", _params.SalePrice), Money("@OtcAmount", _params.OtcAmount),
                 Money("@SaleAmount", _params.SaleAmount), Money("@DiscountAmount", _params.DiscountAmount),
                 P("@DurationUnit", _params.DurationUnit.NullIfWhiteSpace()), P("@DurationCount", _params.DurationCount),
                 Date("@StartDate", _params.StartDate), Date("@RenewalDate", _params.RenewalDate), P("@Notes", _notes),
@@ -323,7 +328,7 @@ namespace SageUserApi.AppFunctions
         private static object AuditOf(SaleDto _sale, OrderDetailsDto _details) => new
         {
             _sale.SaleNumber, _sale.CustomerName, _sale.ProductName, _sale.PlanName, _sale.Quantity,
-            _sale.ListAmount, _sale.SaleAmount, _sale.DiscountAmount, _details?.GstPercent, _details?.TaxAmount, _details?.TotalAmount,
+            _sale.ListAmount, _sale.SaleAmount, _sale.DiscountAmount, _details?.OtcAmount, _details?.GstPercent, _details?.TaxAmount, _details?.TotalAmount,
             _details?.FreeMonths, _sale.StartDate, _sale.RenewalDate, _details?.BillingFrequency, _details?.PaymentTerm
         };
 
@@ -338,6 +343,11 @@ namespace SageUserApi.AppFunctions
                 if (_errors.Count > 0) return (null, Invalid(_errors, _methodName));
                 _parameters.Insert(0, P("@SalesUserId", _user.Id));
                 _parameters.Add(P("@TrackingStatusId", _params.TrackingStatusId ?? 1));
+                _parameters.Add(P("@ModuleId", _params.ModuleId));
+                // Every order form starts as a quotation (DDL 056): an order once its Quotation Status is Approved. The procedure
+                // checks the lead (no order, no quotation waiting) and moves it to Proposal.
+                _parameters.Add(P("@AsQuotation", true));
+                _parameters.Add(P("@QuoteLeadPublicId", _params.LeadId));
 
                 IFunctionReturn _functionReturn;
                 Guid _id;
@@ -353,8 +363,9 @@ namespace SageUserApi.AppFunctions
                 (SaleDto _created, _functionReturn) = await _saleFunctions.GetSaleAsync(_id, _user, _ct);
                 if (!_functionReturn.Status) return (null, _functionReturn);
                 (OrderDetailsDto _details, _) = await GetOrderDetailsAsync(_id, _user, _ct);
-                await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "CreateOrder", "Sale", _id, _user, AuditOf(_created, _details), _ipAddress, _ct);
-                return (_created, new FunctionReturn { MethodName = _methodName, HttpStatusCode = Constants.HttpStatusCodes.Created, Message = new List<string> { "Order saved." } });
+                await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "CreateQuotation", "Sale", _id, _user, AuditOf(_created, _details), _ipAddress, _ct);
+                string _saved = $"Quotation {_created.QuoteNumber} generated. Set its Quotation Status to Approved to make it an order.";
+                return (_created, new FunctionReturn { MethodName = _methodName, HttpStatusCode = Constants.HttpStatusCodes.Created, Message = new List<string> { _saved } });
             }
             catch (Exception ex)
             {
@@ -387,6 +398,7 @@ namespace SageUserApi.AppFunctions
                 _parameters.Insert(0, P("@SalePublicId", _saleId));
                 _parameters.Insert(1, P("@EditorSalesUserId", _user.Id));
                 _parameters.Add(P("@TrackingStatusId", _cancel ? null : _params.TrackingStatusId));
+                _parameters.Add(P("@ModuleId", _params.ModuleId));
 
                 try
                 {
@@ -402,7 +414,7 @@ namespace SageUserApi.AppFunctions
                 (OrderDetailsDto _afterDetails, _) = await GetOrderDetailsAsync(_saleId, _user, _ct);
                 await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "UpdateOrder", "Sale", _saleId, _user,
                     new { Before = AuditOf(_before, _beforeDetails), After = AuditOf(_after, _afterDetails) }, _ipAddress, _ct);
-                string _message = "Order updated.";
+                string _message = _after.QuoteStatus == "Pending" ? "Quotation updated." : "Order updated.";
                 if (_cancel)
                 {
                     (string _cancelMessage, IFunctionReturn _cancelled) = await CancelAsync(_saleId, Clean(_params.CancelReason), _user, _ipAddress, _ct);
@@ -427,17 +439,18 @@ namespace SageUserApi.AppFunctions
             {
                 // Same visibility as the sale page: the seller, or their manager.
                 StringBuilder _sqlQuery = new StringBuilder();
-                _sqlQuery.Append(" SELECT s.PublicId, s.GstPercent, s.TaxAmount, s.TotalAmount, s.FreeMonths, ");
+                _sqlQuery.Append(" SELECT s.PublicId, s.GstPercent, s.TaxAmount, s.TotalAmount, s.OtcAmount, s.PriceListUnitPrice, s.FreeMonths, ");
                 _sqlQuery.Append("        bf.Name AS BillingFrequency, bm.Name AS BillingMethod, pm.Name AS PaymentMethod, pt.Name AS PaymentTerm, cy.Name AS Currency, ");
                 _sqlQuery.Append("        s.PrimaryContactName, s.PrimaryContactDesignation, s.PrimaryContactEmail, s.PrimaryContactPhone, ");
                 _sqlQuery.Append("        s.BillingContactName, s.BillingContactDesignation, s.BillingContactEmail, s.BillingContactPhone, s.BillToAddress, s.OrderWording, s.PriceFiscalYear, s.PriceSeatRange, s.IncludedItemQuantity, ");
+                _sqlQuery.Append("        s.ModuleId, pmod.Name AS ModuleName, ");
                 _sqlQuery.Append("        s.CategoryId, s.ProductId, s.PlanId, s.BillingFrequencyId, s.BillingMethodId, s.PaymentMethodId, s.PaymentTermId, s.CurrencyId, ");
                 _sqlQuery.Append("        s.TrackingStatusId, ");
                 _sqlQuery.Append("        CASE WHEN s.BillingFrequencyId IS NULL THEN NULL WHEN s.Status = 'Cancelled' THEN 'CANCELLED' ELSE ts.Code END AS TrackingCode, ");
                 _sqlQuery.Append("        CASE WHEN s.BillingFrequencyId IS NULL THEN NULL WHEN s.Status = 'Cancelled' THEN N'Cancelled' ELSE ts.Name END AS TrackingName, ");
                 // Financial year of the order date in India (the year an edit is priced with), as in dbo.usp_SaleOrder_Update.
                 _sqlQuery.Append("        CASE WHEN MONTH(o.OrderDate) >= 4 THEN YEAR(o.OrderDate) + 1 ELSE YEAR(o.OrderDate) END AS OrderFiscalYear, ");
-                _sqlQuery.Append("        CAST(CASE WHEN s.BillingFrequencyId IS NOT NULL AND s.Status = 'Active' ");
+                _sqlQuery.Append("        CAST(CASE WHEN s.BillingFrequencyId IS NOT NULL AND s.Status = 'Active' AND ISNULL(s.QuoteStatus, '') <> 'Rejected' ");
                 _sqlQuery.Append("                   AND NOT EXISTS (SELECT 1 FROM dbo.SaleCancelRequests r WHERE r.SaleId = s.Id AND r.Status = 'Pending') ");
                 _sqlQuery.Append("             THEN 1 ELSE 0 END AS BIT) AS CanEdit ");
                 _sqlQuery.Append(" FROM dbo.Sales s ");
@@ -448,6 +461,7 @@ namespace SageUserApi.AppFunctions
                 _sqlQuery.Append(" LEFT JOIN dbo.MasterValues pm ON pm.Id = s.PaymentMethodId ");
                 _sqlQuery.Append(" LEFT JOIN dbo.MasterValues pt ON pt.Id = s.PaymentTermId ");
                 _sqlQuery.Append(" LEFT JOIN dbo.MasterValues cy ON cy.Id = s.CurrencyId ");
+                _sqlQuery.Append(" LEFT JOIN dbo.ProductModules pmod ON pmod.Id = s.ModuleId ");
                 _sqlQuery.Append(" WHERE s.PublicId = @id AND (s.SalesUserId = @u OR s.ManagerId = @u) ");
 
                 (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
@@ -486,6 +500,8 @@ namespace SageUserApi.AppFunctions
                 GstPercent = _row.GetDecimal("GstPercent"),
                 TaxAmount = _row.GetDecimal("TaxAmount"),
                 TotalAmount = _row.GetDecimal("TotalAmount"),
+                OtcAmount = _row.GetDecimal("OtcAmount"),
+                PriceListUnitPrice = _row.GetNullableDecimal("PriceListUnitPrice"),
                 FreeMonths = _row.GetInt("FreeMonths"),
                 BillingFrequency = _row.GetText("BillingFrequency"),
                 BillingMethod = _row.GetText("BillingMethod"),
@@ -502,6 +518,8 @@ namespace SageUserApi.AppFunctions
                 CategoryId = _row.GetLong("CategoryId"),
                 ProductId = _row.GetLong("ProductId"),
                 PlanId = _row.GetLong("PlanId"),
+                ModuleId = _row.GetNullableLong("ModuleId"),
+                ModuleName = _row.GetText("ModuleName"),
                 BillingFrequencyId = _row.GetNullableInt("BillingFrequencyId"),
                 BillingMethodId = _row.GetNullableInt("BillingMethodId"),
                 PaymentMethodId = _row.GetNullableInt("PaymentMethodId"),

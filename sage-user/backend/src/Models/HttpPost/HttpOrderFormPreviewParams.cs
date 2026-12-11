@@ -9,9 +9,14 @@ namespace SageUserApi.Models.HttpPost
     /// </summary>
     public class HttpOrderFormPreviewParams
     {
+        /// <summary>The page is a quotation (Generate Quote): the file is titled Quotation.</summary>
+        public bool AsQuotation { get; set; }
         public string CustomerName { get; set; }
-        /// <summary>The product's code, for its logo (e.g. LinkedIn).</summary>
+        /// <summary>The product's code, for its logo file (e.g. LinkedIn), when it has no uploaded logo.</summary>
         public string ProductCode { get; set; }
+        /// <summary>Product and module: their uploaded logo is printed (the module's first).</summary>
+        public long? ProductId { get; set; }
+        public long? ModuleId { get; set; }
         public DateOnly? OrderDate { get; set; }
         public DateOnly? StartDate { get; set; }
         /// <summary>Last day of the term.</summary>
@@ -26,9 +31,13 @@ namespace SageUserApi.Models.HttpPost
         public string Currency { get; set; }
         public int Quantity { get; set; }
         public decimal UnitPrice { get; set; }
+        /// <summary>Base + extra plans: how the price is worked out (as the saved order's PriceNote).</summary>
+        public string PriceNote { get; set; }
         public decimal ListAmount { get; set; }
         public decimal DiscountAmount { get; set; }
         public decimal SaleAmount { get; set; }
+        /// <summary>One Time Charge, added before GST.</summary>
+        public decimal OtcAmount { get; set; }
         public decimal GstPercent { get; set; }
         public decimal TaxAmount { get; set; }
         public decimal TotalAmount { get; set; }

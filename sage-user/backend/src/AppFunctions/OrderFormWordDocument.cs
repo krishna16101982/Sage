@@ -44,7 +44,7 @@ namespace SageUserApi.AppFunctions
                 MainDocumentPart _main = _doc.AddMainDocumentPart();
                 _main.Document = new Document(new Body());
                 AddStyles(_main);
-                _doc.PackageProperties.Title = $"Order form {_d.SaleNumber}";
+                _doc.PackageProperties.Title = $"{_d.DocumentName} {_d.SaleNumber}";
                 _doc.PackageProperties.Creator = _settings.CompanyName;
 
                 var _w = new Writer(_main);
@@ -98,12 +98,14 @@ namespace SageUserApi.AppFunctions
             if (Has(_d.PocEmail)) _poc.Append(Break(), _w.Email(_d.PocEmail, 8.5));
 
             _w.HRule(0.75, Line, 4, 6);
-            string _productLogo = Path.Combine(_assets, $"product-{_d.ProductCode}.png");
-            if (File.Exists(_productLogo))
+            // Product / module logo: the same picture and size as on the PDF.
+            byte[] _productLogo = OrderFormPdfDocument.ProductLogo(_d);
+            if (_productLogo != null)
             {
                 Paragraph _p = _w.Para(_after: 4);
                 Align(_p, JustificationValues.Center);
-                _p.Append(_w.Image(_productLogo, 4.0));
+                (double _lw, double _lh) = OrderFormPdfDocument.LogoSizeCm(_productLogo);
+                _p.Append(_w.Image(_productLogo, "product-logo.png", _lw, _lh));
             }
         }
 
@@ -111,7 +113,7 @@ namespace SageUserApi.AppFunctions
         {
             Paragraph _for = _w.Para();
             Align(_for, JustificationValues.Center);
-            _for.Append(Run($"Order form for: {_d.CustomerName}", _size: 16, _color: Heading));
+            _for.Append(Run($"{_d.DocumentName} for: {_d.CustomerName}", _size: 16, _color: Heading));
             Paragraph _date = _w.Para(_after: 10);
             Align(_date, JustificationValues.Center);
             _date.Append(Run($"Date: {OrderFormPdfDocument.Dmy(_d.OrderDate)}", _size: 9));
@@ -149,7 +151,7 @@ namespace SageUserApi.AppFunctions
             _h.Append(Run("Order Information", _size: 13));
 
             Table _t = _w.Table(new[] { 6.0, 6.3, 5.5 }, _borders: false, _padTopPt: 3, _padBottomPt: 6, _padLeftCm: 0.3);
-            InfoRow(_w, _t, ("Start Date:", OrderFormPdfDocument.LongDate(_d.StartDate, " - ")), ("End Date:", OrderFormPdfDocument.LongDate(_d.EndDate, " - ")), ("Term:", $"{_d.TermMonths} months"));
+            InfoRow(_w, _t, ("Start Date:", OrderFormPdfDocument.LongDate(_d.StartDate, " - ")), ("End Date:", OrderFormPdfDocument.LongDate(_d.EndDate, " - ")), ("Term:", _d.TermMonths == 1 ? "1 month" : $"{_d.TermMonths} months"));
             InfoRow(_w, _t, ("Billing Frequency:", _d.BillingFrequency), ("Billing Method:", _d.BillingMethod), ("Payment Method:", _d.PaymentMethod));
             InfoRow(_w, _t, ("Payment term:", _d.PaymentTerm), ("Currency:", _d.Currency), (null, null));
 
@@ -189,7 +191,7 @@ namespace SageUserApi.AppFunctions
             }
 
             TableRow _p2 = _w.Row(_t);
-            ItemText(_w, _p2, null, _wd.ProductTitle, _wd.ProductDescription, _wd.PeriodLine);
+            ItemText(_w, _p2, null, _wd.ProductTitle, _wd.ProductDescription, _wd.PeriodLine, _d.PriceNote);
             _w.Cell(_p2, 1).Append(Run($"₹ {OrderFormPdfDocument.Money(_d.UnitPrice)}"));
             Paragraph _qty = _w.Cell(_p2, 2);
             Align(_qty, JustificationValues.Center);
@@ -207,6 +209,8 @@ namespace SageUserApi.AppFunctions
                 decimal _percent = Math.Round(_d.DiscountAmount * 100m / _d.ListAmount, 2);
                 TotalRow(_w, _t, $"After {_percent.ToString("0.##", CultureInfo.InvariantCulture)}% Discount", OrderFormPdfDocument.Fixed(_d.SaleAmount), false, false);
             }
+            // One Time Charge (DDL 049): added before GST.
+            if (_d.OtcAmount > 0) TotalRow(_w, _t, "One Time Charge (OTC):", OrderFormPdfDocument.Fixed(_d.OtcAmount), false, false);
             TotalRow(_w, _t, $"Estimated Tax ({_d.GstPercent.ToString("0.##", CultureInfo.InvariantCulture)}% GST):", OrderFormPdfDocument.Fixed(_d.TaxAmount), false, false);
             TotalRow(_w, _t, $"Estimated Order Total ({_d.Currency ?? "INR"}):", OrderFormPdfDocument.Fixed(_d.TotalAmount), true, true);
 
@@ -278,7 +282,7 @@ namespace SageUserApi.AppFunctions
             }
         }
 
-        private static void ItemText(Writer _w, TableRow _r, string _fill, string _title, string _description, string _period)
+        private static void ItemText(Writer _w, TableRow _r, string _fill, string _title, string _description, string _period, string _priceNote = null)
         {
             Paragraph _first = _w.Cell(_r, 0, _fill: _fill);
             TableCell _cell = _r.Elements<TableCell>().Last();
@@ -293,6 +297,7 @@ namespace SageUserApi.AppFunctions
             if (Has(_title)) Rich(Next(_after: 2), _title, _size: 10.5);
             if (Has(_description)) Rich(Next(), _description, _size: 9);
             if (Has(_period)) Rich(Next(_before: 4), _period, _size: 9, _allBold: true);
+            if (!string.IsNullOrWhiteSpace(_priceNote)) Next(_before: 3).Append(Run("Pricing: " + _priceNote.Trim(), _size: 8.5, _color: Muted));
         }
 
         private static void TotalRow(Writer _w, Table _t, string _label, string _value, bool _bold, bool _boldValue)
@@ -456,18 +461,22 @@ namespace SageUserApi.AppFunctions
                 return _p;
             }
 
-            /// <summary>A PNG at the given width (height kept in proportion).</summary>
+            /// <summary>A PNG file at the given width (height kept in proportion).</summary>
             public Run Image(string _path, double _widthCm)
             {
-                byte[] _bytes = File.ReadAllBytes(_path);
+                byte[] _file = File.ReadAllBytes(_path);
+                (int _fw, int _fh) = OrderFormPdfDocument.PngSize(_file);
+                return Image(_file, Path.GetFileName(_path), _widthCm, _fw > 0 ? _widthCm * _fh / _fw : _widthCm);
+            }
+
+            /// <summary>A PNG at the given size in cm.</summary>
+            public Run Image(byte[] _bytes, string _name, double _widthCm, double _heightCm)
+            {
                 ImagePart _part = _main.AddImagePart(ImagePartType.Png);
                 using (var _ms = new MemoryStream(_bytes)) _part.FeedData(_ms);
                 string _relId = _main.GetIdOfPart(_part);
-                // PNG size from the IHDR chunk (bytes 16-23, big-endian).
-                int _pw = (_bytes[16] << 24) | (_bytes[17] << 16) | (_bytes[18] << 8) | _bytes[19];
-                int _ph = (_bytes[20] << 24) | (_bytes[21] << 16) | (_bytes[22] << 8) | _bytes[23];
                 long _cx = (long)(_widthCm * 360000);
-                long _cy = _pw > 0 ? _cx * _ph / _pw : _cx;
+                long _cy = (long)(_heightCm * 360000);
                 uint _id = _pictureId++;
                 var _inline = new DW.Inline(
                     new DW.Extent { Cx = _cx, Cy = _cy },
@@ -475,7 +484,7 @@ namespace SageUserApi.AppFunctions
                     new DW.DocProperties { Id = _id, Name = $"Picture {_id}" },
                     new DW.NonVisualGraphicFrameDrawingProperties(new A.GraphicFrameLocks { NoChangeAspect = true }),
                     new A.Graphic(new A.GraphicData(new PIC.Picture(
-                        new PIC.NonVisualPictureProperties(new PIC.NonVisualDrawingProperties { Id = 0U, Name = Path.GetFileName(_path) }, new PIC.NonVisualPictureDrawingProperties()),
+                        new PIC.NonVisualPictureProperties(new PIC.NonVisualDrawingProperties { Id = 0U, Name = _name }, new PIC.NonVisualPictureDrawingProperties()),
                         new PIC.BlipFill(new A.Blip { Embed = _relId }, new A.Stretch(new A.FillRectangle())),
                         new PIC.ShapeProperties(new A.Transform2D(new A.Offset { X = 0L, Y = 0L }, new A.Extents { Cx = _cx, Cy = _cy }),
                             new A.PresetGeometry(new A.AdjustValueList()) { Preset = A.ShapeTypeValues.Rectangle })))

@@ -11,7 +11,12 @@ namespace SageUserApi.Models
     {
         /// <summary>One folder per order number: {StoragePath}/{SaleNumber}/{SaleNumber}.pdf.</summary>
         public string StoragePath { get; set; } = "../../../storage/order-forms";
-        /// <summary>i2k2-logo.png and product-{ProductCode}.png (e.g. product-LinkedIn.png, the LinkedIn partner logo).</summary>
+        /// <summary>
+        /// Product / module logos uploaded in the Admin Panel (the Admin API saves them here; the database keeps each
+        /// file's path relative to this folder, DDL 044). Same folder in both APIs.
+        /// </summary>
+        public string LogoPath { get; set; } = "../../../storage/assets/logos";
+        /// <summary>i2k2-logo.png (the company logo in the header). Product logos are in LogoPath.</summary>
         public string AssetsPath { get; set; } = "Assets/OrderForm";
         /// <summary>Optional Roboto-Regular.ttf / Roboto-Bold.ttf; otherwise the system's Segoe UI (Windows) or DejaVu Sans (Linux).</summary>
         public string FontsPath { get; set; } = "Assets/Fonts";
@@ -45,6 +50,8 @@ namespace SageUserApi.Models
     /// <summary>Everything printed on the order form PDF, read from the saved order.</summary>
     public class OrderFormPdfData
     {
+        /// <summary>"Order form", or "Quotation" for a quotation that is not approved yet (DDL 056).</summary>
+        public string DocumentName { get; set; } = "Order form";
         public string SaleNumber { get; set; }
         public DateOnly OrderDate { get; set; }
         public DateOnly StartDate { get; set; }
@@ -64,13 +71,21 @@ namespace SageUserApi.Models
         public string Currency { get; set; }
         public int Quantity { get; set; }
         public decimal UnitPrice { get; set; }
+        /// <summary>How a base + extra price was worked out (Sales.PriceNote), printed under the product; null for normal prices.</summary>
+        public string PriceNote { get; set; }
         public decimal ListAmount { get; set; }
         public decimal DiscountAmount { get; set; }
         public decimal SaleAmount { get; set; }
+        /// <summary>One Time Charge (DDL 049), added before GST; 0 = none.</summary>
+        public decimal OtcAmount { get; set; }
         public decimal GstPercent { get; set; }
         public decimal TaxAmount { get; set; }
         public decimal TotalAmount { get; set; }
         public int? IncludedItemQuantity { get; set; }
         public OrderWording Wording { get; set; }
+        /// <summary>The order's module (DDL 037), or null.</summary>
+        public string ModuleName { get; set; }
+        /// <summary>Logo of the module, else of the product: the PNG file at its LogoPath (DDL 044); null = none.</summary>
+        public byte[] ProductLogo { get; set; }
     }
 }

@@ -1,0 +1,152 @@
+#####################################################################################################################
+#  Sage deploy 2026-11-30
+#  - product modules, logos, price types (open / base + extra), per-product wording, unit names   (release 2026-11-27)
+#  - company contact Designation, logos kept as files with their path in the database           (release 2026-11-30)
+#  - free-month note fix, one file per interface
+#  Run the commands yourself in PowerShell, one block at a time, top to bottom.
+#####################################################################################################################
+
+
+=====================================================================================================================
+ PART A - ON YOUR PC
+=====================================================================================================================
+
+# ---- A1. Local database (already done by Claude on 2026-11-30; safe to run again: nothing changes the second time) ----
+cd D:\Project\Sage\sage-admin\backend\database\Scripts
+
+.\Deploy-Database.ps1 -Server 'tcp:localhost,1433' -Database SageAdmin_Dev -SkipSuperAdmin
+
+.\Move-Logos.ps1 -Server 'tcp:localhost,1433' -Database SageAdmin_Dev -LogoFolder 'D:\Project\Sage\storage\assets\logos'
+#   Expected: "ok ... already product-2.png / product-3.png / product-10009.png", "none" for Freshworks and HRMS.
+
+
+# ---- A2. Commit and push ----
+cd D:\Project\Sage
+
+git add -A -- . ':!sage.bak' ':!**/PublishProfiles/**'
+
+git status --short
+#   Check: sage.bak, .env and PublishProfiles must NOT be in the list.
+
+git commit -m "Company designation; logos as files (Move-Logos.ps1); product modules, price types, wording, unit names; free-month note fix; one file per interface" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+
+git push
+
+
+# ---- A3. Build and publish the 4 projects into one deploy folder ----
+#   Close Visual Studio and other big apps first: the panel builds need memory (the PC had about 1 GB free).
+$deploy = 'D:\SageDeploy\2026-11-30'
+if (Test-Path $deploy) { Remove-Item $deploy -Recurse -Force }
+New-Item -ItemType Directory -Force "$deploy\Database\Releases", "$deploy\Database\Scripts", "$deploy\Database\Logos" | Out-Null
+
+# Admin API
+dotnet publish D:\Project\Sage\sage-admin\backend\src\SageAdminApi.csproj -c Release -o "$deploy\AdminAPI"
+
+# User API
+dotnet publish D:\Project\Sage\sage-user\backend\src\SageUserApi.csproj -c Release -o "$deploy\UserAPI"
+
+# Admin Panel (production build = adminapi.new.ocpwebserver.com)
+cd D:\Project\Sage\sage-admin\frontend-angular
+npm run build
+Copy-Item -Recurse dist\sage-admin-angular\browser "$deploy\AdminPanel"
+
+# User Panel (production build = userapi.new.ocpwebserver.com)
+cd D:\Project\Sage\sage-user\frontend
+npm run build
+Copy-Item -Recurse dist\sage-user-angular\browser "$deploy\UserPanel"
+
+# Database: the two release scripts, the logo move script and its logo files
+Copy-Item D:\Project\Sage\sage-admin\backend\database\Releases\2026-11-27_ProductModules_Logos.sql "$deploy\Database\Releases"
+Copy-Item D:\Project\Sage\sage-admin\backend\database\Releases\2026-11-30_Customers_ContactDesignation.sql "$deploy\Database\Releases"
+Copy-Item D:\Project\Sage\sage-admin\backend\database\Scripts\Move-Logos.ps1 "$deploy\Database\Scripts"
+Copy-Item D:\Project\Sage\sage-admin\backend\database\Logos\*.png "$deploy\Database\Logos"
+
+# Check: 5 folders - AdminAPI, UserAPI, AdminPanel, UserPanel, Database
+Get-ChildItem $deploy
+
+# One zip to copy to the server (Remote Desktop: copy the zip, paste it on the server in D:\SageDeploy)
+Compress-Archive -Path "$deploy\*" -DestinationPath 'D:\SageDeploy\sage-2026-11-30.zip' -Force
+
+
+=====================================================================================================================
+ PART B - ON THE SERVER (SR-52334-VM01), PowerShell "Run as administrator"
+=====================================================================================================================
+
+# ---- B1. Unpack ----
+$deploy = 'D:\SageDeploy\2026-11-30'
+Expand-Archive -Path 'D:\SageDeploy\sage-2026-11-30.zip' -DestinationPath $deploy -Force
+Get-ChildItem $deploy -Recurse | Unblock-File
+
+
+# ---- B2. Back up the database (goes to SQL Server's backup folder) ----
+sqlcmd -S '.\SQLEXPRESS' -E -C -Q "BACKUP DATABASE SageAdmin_Dev TO DISK = N'SageAdmin_Dev_2026-11-30.bak' WITH INIT, COPY_ONLY"
+#   Must end with "BACKUP DATABASE successfully processed". Stop here if it does not.
+
+
+# ---- B3. Stop IIS (the API files are locked while they run) ----
+iisreset /stop
+
+
+# ---- B4. SQL scripts, in this order (both are safe to run twice) ----
+sqlcmd -S '.\SQLEXPRESS' -E -d SageAdmin_Dev -C -b -I -i "$deploy\Database\Releases\2026-11-27_ProductModules_Logos.sql"
+#   Last line: "Release 2026-11-27 (modules, logos, open price, base + extra, SaaS products) applied."
+
+sqlcmd -S '.\SQLEXPRESS' -E -d SageAdmin_Dev -C -b -I -i "$deploy\Database\Releases\2026-11-30_Customers_ContactDesignation.sql"
+#   Last line: "Release 2026-11-30 (company contact designation, logo files) applied."
+#   (Or open each file in SSMS, database SageAdmin_Dev, Execute.)
+
+
+# ---- B5. Copy the 4 apps (the server's own settings files are kept) ----
+robocopy "$deploy\AdminAPI"   D:\Sage\AdminAPI\backend   /E /XF web.config appsettings.Local.json
+robocopy "$deploy\UserAPI"    D:\Sage\UserAPI\backend    /E /XF web.config appsettings.Local.json
+robocopy "$deploy\AdminPanel" D:\Sage\AdminPanel\frontend /E /XF app-settings.json
+robocopy "$deploy\UserPanel"  D:\Sage\UserPanel\frontend  /E /XF app-settings.json
+#   robocopy exit codes 0-7 are OK; 8 or more = something was not copied.
+
+# Old logo files the User API no longer reads (now in the logo folder):
+Remove-Item D:\Sage\UserAPI\backend\Assets\OrderForm\product-*.png -ErrorAction SilentlyContinue
+
+
+# ---- B6. Logo folder: where it is, and write access for the Admin API ----
+# Both APIs use OrderFormPdf:LogoPath = ../../../storage/assets/logos  ->  D:\storage\assets\logos
+# (check the server's own settings do not change StoragePath / LogoPath; no output = defaults are used):
+Select-String -Path D:\Sage\AdminAPI\backend\appsettings*.json, D:\Sage\UserAPI\backend\appsettings*.json -Pattern 'StoragePath|LogoPath'
+
+New-Item -ItemType Directory -Force D:\storage\assets\logos | Out-Null
+
+# The app pool names of the two APIs:
+& "$env:windir\system32\inetsrv\appcmd.exe" list app
+
+# Give both API app pools Modify on D:\storage (replace the names in <> with the pool names from the list above):
+icacls D:\storage /grant "IIS AppPool\<AdminAPI pool name>:(OI)(CI)M"
+icacls D:\storage /grant "IIS AppPool\<UserAPI pool name>:(OI)(CI)M"
+
+
+# ---- B7. Move the logos into the logo folder (greytHR / LinkedIn / Zoho files, and any logo uploaded before) ----
+cd "$deploy\Database\Scripts"
+
+powershell -ExecutionPolicy Bypass -File .\Move-Logos.ps1 -Server '.\SQLEXPRESS' -Database SageAdmin_Dev -LogoFolder 'D:\storage\assets\logos' -WhatIf
+#   Read what it would do, then run it for real:
+
+powershell -ExecutionPolicy Bypass -File .\Move-Logos.ps1 -Server '.\SQLEXPRESS' -Database SageAdmin_Dev -LogoFolder 'D:\storage\assets\logos'
+
+Get-ChildItem D:\storage\assets\logos
+
+
+# ---- B8. Start IIS ----
+iisreset /start
+
+
+=====================================================================================================================
+ PART C - CHECK ON LIVE
+=====================================================================================================================
+ 1. http://adminpanel.new.ocpwebserver.com and http://userpanel.new.ocpwebserver.com sign in.
+ 2. Admin > Product Catalog > greytHR > Edit: the Logo box shows the greytHR logo ("Saved as product-<Id>.png").
+    Upload the Freshworks logo the same way (PNG, at most 1 MB).
+ 3. User > Companies > Add company: the Designation field; save, edit, check it is kept.
+ 4. User > New order form: greytHR, 51 employees = Rs. 4,495 + Rs. 85; Preview PDF / Download Word show the logo.
+ 5. Edit an order, change Free months: the free-month note in Order Notes changes too.
+ 6. The "Roi" order: Edit, Save -> its PDF is made again with the logo.
+
+ If an API shows 500.30 / does not start: check the Event Viewer (Windows Logs > Application), fix, then iisreset.
+ To undo the database: restore SageAdmin_Dev_2026-11-30.bak (SSMS > Databases > Restore).

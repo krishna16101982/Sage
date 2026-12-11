@@ -26,7 +26,8 @@ BEGIN
                SUM(CASE WHEN s.Status = 'Active' THEN s.SaleAmount ELSE 0 END) AS SaleAmount,
                SUM(CASE WHEN s.Status = 'Active' THEN s.CostAmount ELSE 0 END) AS CostAmount
         FROM dbo.Sales s
-        WHERE (@fromUtc IS NULL OR s.CreatedAtUtc >= @fromUtc)
+        WHERE (s.QuoteStatus IS NULL OR s.QuoteStatus = 'Approved')   -- orders only, not quotations waiting or rejected (DDL 056)
+          AND (@fromUtc IS NULL OR s.CreatedAtUtc >= @fromUtc)
           AND (@toUtc IS NULL OR s.CreatedAtUtc < @toUtc)
         GROUP BY CASE WHEN @manager = 1 THEN ISNULL(s.ManagerId, s.SalesUserId) ELSE s.SalesUserId END
     )

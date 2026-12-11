@@ -26,19 +26,42 @@ namespace SageUserApi.Globals
             public const string ForgotPasswordGeneric = "If the email belongs to an active account, a reset link has been sent.";
             public const string InvalidResetToken = "This reset link is invalid or has expired. Ask for a new one.";
             public const string PasswordResetDone = "Password reset. Please sign in.";
+            public const string PasswordManagedByCompanyApi = "Passwords are managed in i2k2: change or reset your password there.";
+            public const string CompanyApiUnavailable = "The i2k2 sign-in service is not answering. Please try again in a few minutes.";
+            public const string CompanyApiNotSetUp = "Sign-in through i2k2 is not set up on the server (CompanyApi settings).";
+        }
+
+        /// <summary>AuthSettings:LoginSource: where the sales user's password is checked.</summary>
+        public static class LoginSources
+        {
+            /// <summary>Sage's own database (dbo.SalesUsers password hash). Used when LoginSource is missing.</summary>
+            public const string Database = "Database";
+            /// <summary>The i2k2 company API login (AuthenticationUserLogin.php); the person still needs an active Sage sales user.
+            /// The value in appsettings.json.</summary>
+            public const string CompanyApi = "CompanyApi";
         }
 
         public static class Messages
         {
             public const string CustomerNameRequired = "Company name is required.";
-            public const string CustomerNameTooLong = "Company name must be 200 characters or fewer.";
-            public const string ContactPersonTooLong = "Contact person must be 150 characters or fewer.";
+            public const string CustomerNameTooLong = "Company name must be 255 characters or fewer.";
+            public const string ContactPersonTooLong = "Contact name must be 50 characters or fewer.";
+            public const string ContactDesignationTooLong = "Designation must be 100 characters or fewer.";
             public const string InvalidEmail = "Enter a valid email address.";
             public const string InvalidPhone = "Enter a 10-digit phone number (digits only, +91 optional).";
             public const string InvalidGstin = "Enter a valid 15-character GSTIN (e.g. 27AAPFU0939F1ZV).";
             public const string AddressTooLong = "Address must be 500 characters or fewer.";
             public const string PlaceTooLong = "City, state and country must be 100 characters or fewer.";
             public const string CustomerCreated = "Company added.";
+            public const string CustomerCreatedInI2k2 = "Company added in i2k2 and Sage.";
+            public const string I2k2SignInNeeded = "Your i2k2 sign-in has ended (it is kept until the API restarts or it expires). Sign out and sign in again.";
+            public const string I2k2ChooseFromList = "Choose the {0} from the i2k2 list.";
+            public const string I2k2Unavailable = "i2k2 is not answering: {0}";
+            public const string I2k2Refused = "i2k2 did not add the company: {0}";
+            public const string I2k2SearchOff = "Companies are searched in i2k2 only when signing in through i2k2.";
+            public const string I2k2CompanyNotFound = "i2k2 has no such company.";
+            public const string I2k2CompanyNoName = "i2k2 sent this company without a name.";
+            public const string I2k2SavedOnlyThere = "The company was added in i2k2 (company id {0}) but could not be saved in Sage: {1} Ask an admin to add it in Sage with that i2k2 company id.";
             public const string CustomerNotFound = "Company not found.";
 
             public const string CustomerRequired = "Choose a company.";
@@ -92,17 +115,26 @@ namespace SageUserApi.Globals
             public const string SalesUserResetPasswordWithToken = "dbo.usp_SalesUser_ResetPasswordWithToken";
             public const string SalesUserRefreshTokenRotate = "dbo.usp_SalesUserRefreshToken_Rotate";
             public const string CustomerCreate = "dbo.usp_Customer_Create";
+            public const string CustomerSaveI2k2Details = "dbo.usp_Customer_SaveI2k2Details";
+            public const string SalesUserSyncI2k2 = "dbo.usp_SalesUser_SyncI2k2";
+            public const string MasterValueEnsureI2k2 = "dbo.usp_MasterValue_EnsureI2k2";
             public const string CustomerUpdateDetails = "dbo.usp_Customer_UpdateDetails";
             public const string CustomerGetPaged = "dbo.usp_Customer_GetPaged";
             public const string SaleCreate = "dbo.usp_Sale_Create";
             public const string SaleOrderCreate = "dbo.usp_SaleOrder_Create";
             public const string SaleOrderUpdate = "dbo.usp_SaleOrder_Update";
             public const string SaleOrderSetTracking = "dbo.usp_SaleOrder_SetTracking";
+            public const string QuotationSetStatus = "dbo.usp_Quotation_SetStatus";
+            public const string QuotationCommentAdd = "dbo.usp_QuotationComment_Add";
+            public const string QuotationUpdateGetPaged = "dbo.usp_QuotationUpdate_GetPaged";
             public const string LeadGetPaged = "dbo.usp_Lead_GetPaged";
             public const string LeadSummary = "dbo.usp_Lead_Summary";
             public const string SaleCancelRequestGetPaged = "dbo.usp_SaleCancelRequest_GetPaged";
             public const string LeadSave = "dbo.usp_Lead_Save";
             public const string LeadDelete = "dbo.usp_Lead_Delete";
+            public const string LeadCommentAdd = "dbo.usp_LeadComment_Add";
+            public const string LeadCommentGetPaged = "dbo.usp_LeadComment_GetPaged";
+            public const string LeadUpdateGetPaged = "dbo.usp_LeadUpdate_GetPaged";
             public const string SaleCancel = "dbo.usp_Sale_Cancel";
             public const string SaleGetPaged = "dbo.usp_Sale_GetPaged";
             public const string SaleCancelRequestCreate = "dbo.usp_SaleCancelRequest_Create";

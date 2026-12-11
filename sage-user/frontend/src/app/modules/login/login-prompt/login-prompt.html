@@ -1,12 +1,17 @@
-<div class="stack-xs"><h1 class="auth-title">Sign in</h1><p class="hint">Sign in to record and follow your sales.</p></div>
+<div class="stack-xs">
+  <h1 class="auth-title">Sign in</h1>
+  <p class="hint">{{ auth.usesI2k2() ? 'Sign in with your i2k2 email and password.' : 'Sign in to record and follow your sales.' }}</p>
+</div>
 <form class="form" aria-label="Sign in" (ngSubmit)="submit()">
   @if (error()) { <app-alert kind="error">{{ error() }}</app-alert> }
-  <label class="field-label">Username or email
+  <label class="field-label">{{ auth.usesI2k2() ? 'i2k2 email' : 'Username or email' }}
     <input class="field" name="username" autocomplete="username" required [(ngModel)]="username" />
   </label>
-  <label class="field-label">Password
+  <label class="field-label">{{ auth.usesI2k2() ? 'i2k2 password' : 'Password' }}
     <input class="field" name="password" type="password" autocomplete="current-password" required [(ngModel)]="password" />
   </label>
   <button type="submit" class="btn btn-primary btn-block" [disabled]="busy()">{{ busy() ? 'Please wait...' : 'Sign in' }}</button>
 </form>
-<a routerLink="/forgot-password" class="link-button text-sm">Forgot password?</a>
+@if (auth.options().canChangePassword) {
+  <a routerLink="/forgot-password" class="link-button text-sm">Forgot password?</a>
+}

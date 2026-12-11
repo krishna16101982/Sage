@@ -11,7 +11,7 @@
         <button type="button" [class.is-on]="mine()" [attr.aria-pressed]="mine()" (click)="setMine(true)">My leads</button>
       </div>
       <a class="btn btn-secondary" routerLink="/leads"><app-icon name="trending-up" /> Lead Records</a>
-      <a class="btn btn-primary" routerLink="/sales/order-form"><app-icon name="plus" /> New order form</a>
+      <a class="btn btn-primary" routerLink="/sales/order-form"><app-icon name="plus" /> New quotation</a>
     </div>
 
     @if (pendingRequests() > 0) {

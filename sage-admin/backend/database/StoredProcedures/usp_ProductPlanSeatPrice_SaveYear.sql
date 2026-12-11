@@ -49,6 +49,10 @@ BEGIN
     INSERT dbo.ProductPlanSeatPrices (PlanId, FiscalYear, MinSeats, MaxSeats, Price, Cost, CreatedBy)
     SELECT @PlanId, @FiscalYear, MinSeats, MaxSeats, Price, Cost, @ActorUserId FROM @rows;
 
+    -- Seat ranges saved: the plan is priced by them (DDL 040).
+    IF EXISTS (SELECT 1 FROM @rows)
+        UPDATE dbo.ProductPlans SET PriceType = 'SeatRanges' WHERE Id = @PlanId AND PriceType <> 'SeatRanges';
+
     COMMIT;
 
     SELECT CAST(@count AS BIGINT);

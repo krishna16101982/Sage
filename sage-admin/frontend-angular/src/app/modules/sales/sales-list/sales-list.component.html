@@ -50,7 +50,7 @@
             <td><a class="link-button code" style="white-space: nowrap" [routerLink]="['/sales', s.id]">{{ s.saleNumber }}</a></td>
             <td class="date">{{ dateTime(s.createdAtUtc) }}</td>
             <td>{{ s.customerName }}</td>
-            <td>{{ s.productName }} <div class="hint">{{ s.planName }}</div></td>
+            <td>{{ s.productName }}@if (s.moduleName) { · {{ s.moduleName }} } <div class="hint">{{ s.planName }}</div></td>
             <td>
               {{ s.sellerName }}
               <div class="hint">{{ s.sellerRole === 'SalesManager' ? 'Manager' : (s.managerName ? 'Team of ' + s.managerName : '') }}</div>

@@ -13,6 +13,8 @@ export interface Sale {
   categoryName: string;
   productName: string;
   planName: string;
+  /** Module / Solution of the order, or null. */
+  moduleName: string | null;
   sellerId: string;
   sellerName: string;
   quantity: number;
@@ -49,6 +51,13 @@ export interface Sale {
   /** The lead this order was made from, if any. */
   leadNumber: string | null;
   leadId: string | null;
+  /** Quotations: Pending, Approved or Rejected; null for an order saved directly. quoteNumber is the QT number (saleNumber
+   * is the same until it is approved, then the order number). */
+  quoteStatus: QuoteStatus | null;
+  quoteNumber: string | null;
+  /** When and by whom it was approved or rejected. */
+  quoteDecidedAtUtc: string | null;
+  quoteDecidedByName: string | null;
   /** Cancellation requests for this sale, newest first (sale details only). */
   cancelRequests?: CancelRequest[];
 }
@@ -93,7 +102,25 @@ export interface SaleInput {
   notes?: string;
 }
 
+export type QuoteStatus = 'Pending' | 'Approved' | 'Rejected';
+
+/** One row of a quotation's log: Created (newValue = QT number), Status (oldValue → newValue; note = the order number when
+ * approved) or Comment (newValue = the comment). */
+export interface QuotationUpdate {
+  id: number;
+  kind: 'Created' | 'Status' | 'Comment' | 'Tracking';
+  oldValue: string | null;
+  newValue: string | null;
+  note: string | null;
+  byId: string;
+  byName: string;
+  createdAtUtc: string;
+}
+
 export interface SaleQuery {
+  /** true: quotations (Quotations page) instead of orders; quoteStatus narrows them. */
+  quotes?: boolean;
+  quoteStatus?: QuoteStatus;
   scope?: SaleScope;
   sellerId?: string;
   search?: string;

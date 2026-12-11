@@ -1,0 +1,218 @@
+SAGE ON THE WINDOWS SERVER WITH DOCKER (next to the IIS site that runs today)
+==========================================================================
+Server: SR-52334-VM01, 10.10.61.100 (public 103.205.65.143). Run everything over Remote Desktop ON THE SERVER.
+Lines starting with # are notes. <...> = your own value. Run one command at a time and read the output.
+
+HOW IT WILL WORK
+----------------
+Today:   browser -> IIS (port 80, the 4 domains) -> IIS sites with the panel files and the 2 APIs
+Docker:  browser -> IIS (port 80, same domains) -> Docker User Panel  (localhost:9081) -> User API container
+                                                -> Docker Admin Panel (localhost:9082) -> Admin API container
+* IIS stays the front door on port 80, so no new ports open to the internet and the domains do not change.
+* Each Docker panel sends /api to its own API inside Docker: userapi./adminapi. domains and CORS are not needed.
+* Docker runs Linux containers. On Windows Server they run inside WSL2 (a small Ubuntu in Windows).
+* Both versions use the SAME database, so IIS and Docker can run side by side while you test.
+* Switching = moving the domain binding in IIS from the old site to a small proxy site. Going back = moving it back.
+
+
+==========================================================================
+STEP 1. CAN THIS SERVER RUN WSL2?  (PowerShell as Administrator)
+==========================================================================
+hostname
+#   must print SR-52334-VM01 (otherwise you are not on the server)
+Get-ComputerInfo -Property WindowsProductName, OsBuildNumber
+systeminfo | findstr /i /c:"Hyper-V" /c:"hypervisor" /c:"Virtualization"
+wsl --status
+
+# Read the result:
+#   Windows Server 2025 (build 26100)    -> OK, best case: follow everything below ("mirrored" networking).
+#   Windows Server 2022 (build 20348)    -> OK with WSL2 (needs recent Windows updates). Skip STEP 3a.
+#   Windows Server 2019 (build 17763) or older -> WSL2 is NOT available. Stop here: use a small Linux VM
+#                                           for Docker instead (ask Claude for that guide).
+#   systeminfo must say "A hypervisor has been detected" OR "Virtualization Enabled In Firmware: Yes".
+#   If not: this server is a virtual machine and its host must turn on NESTED VIRTUALIZATION.
+#   Ask the hosting / network team: "Please enable nested virtualization for VM SR-52334-VM01".
+
+
+==========================================================================
+STEP 2. INSTALL WSL2 + UBUNTU  (PowerShell as Administrator)
+==========================================================================
+wsl --install -d Ubuntu-24.04
+# REBOOT the server when it asks. After the reboot an Ubuntu window opens (or open "Ubuntu" from Start):
+# choose a Linux user name and password (write them down; sudo asks for this password).
+
+# Check (PowerShell): Ubuntu-24.04 must show VERSION 2
+wsl -l -v
+
+
+==========================================================================
+STEP 3. NETWORKING
+==========================================================================
+# --- 3a. ONLY Windows Server 2025: mirrored networking ---
+# Create the file C:\Users\<your windows user>\.wslconfig (Notepad, save as "All files") with:
+#   [wsl2]
+#   networkingMode=mirrored
+#
+#   [experimental]
+#   hostAddressLoopback=true
+# Then (PowerShell):
+wsl --shutdown
+
+# --- 3b. SQL Server on a fixed TCP port, so the containers can reach it ---
+# SQL Server Configuration Manager > SQL Server Network Configuration > Protocols for SQLEXPRESS > TCP/IP:
+#   Enabled = Yes. Tab "IP Addresses", section IPAll: clear "TCP Dynamic Ports", set "TCP Port" = 1433. OK.
+# (The IIS sites keep working: they find SQLEXPRESS by name.)
+Restart-Service 'MSSQL$SQLEXPRESS' -Force
+New-NetFirewallRule -DisplayName "SQL Server 1433 (Sage Docker)" -Direction Inbound -Protocol TCP -LocalPort 1433 -Action Allow
+# Check:
+Test-NetConnection 10.10.61.100 -Port 1433
+#   TcpTestSucceeded : True
+
+
+==========================================================================
+STEP 4. DOCKER INSIDE UBUNTU  (open "Ubuntu" from the Start menu: LINUX commands)
+==========================================================================
+# systemd must be on (Docker starts with it). This should print systemd=true:
+cat /etc/wsl.conf
+#   If it does not: run   echo -e "[boot]\nsystemd=true" | sudo tee /etc/wsl.conf
+#   then in PowerShell:  wsl --shutdown   and open Ubuntu again.
+
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker $USER
+# Close the Ubuntu window, open it again, then check:
+docker version
+docker run --rm hello-world
+
+
+==========================================================================
+STEP 5. THE SAGE SETTINGS  (Windows, then Ubuntu)
+==========================================================================
+# In Windows make the folder C:\sage and put two files in it:
+#   1) docker-compose.yml  -> copy from D:\Project\Sage on your PC (or from GitHub)
+#   2) .env                -> copy .env.example, rename to .env and fill in:
+#        REGISTRY=ghcr.io/krishna16101982
+#        IMAGE_TAG=latest
+#        USER_PANEL_PORT=9081
+#        ADMIN_PANEL_PORT=9082
+#        USER_PANEL_URL=http://userpanel.new.ocpwebserver.com
+#        ADMIN_PANEL_URL=http://adminpanel.new.ocpwebserver.com
+#        DB_CONNECTION=Server=10.10.61.100,1433;Database=SageAdmin_Dev;User Id=sage_user;Password=<sql password>;TrustServerCertificate=true
+#        ADMIN_JWT_KEY=<random secret, 32+ characters>
+#        USER_JWT_KEY=<another random secret, 32+ characters>
+#        COOKIE_SECURE=false
+#      (no ';' inside the SQL password. .env holds secrets: never commit it, never email it.)
+#      A random secret in PowerShell:  -join ((48..57)+(65..90)+(97..122) | Get-Random -Count 48 | % {[char]$_})
+
+# In Ubuntu: copy them into Linux
+mkdir -p ~/sage
+cp /mnt/c/sage/docker-compose.yml /mnt/c/sage/.env ~/sage/
+chmod 600 ~/sage/.env
+cd ~/sage
+
+
+==========================================================================
+STEP 6. LOG IN TO GITHUB'S IMAGE REGISTRY  (Ubuntu, once)
+==========================================================================
+# Needs a GitHub token (classic) with read:packages: https://github.com/settings/tokens/new
+# The token is typed in hidden and not kept in the command history:
+read -rs TOK            # paste the token, press Enter (nothing shows)
+echo "$TOK" | docker login ghcr.io -u krishna16101982 --password-stdin
+unset TOK
+#   Login Succeeded
+
+
+==========================================================================
+STEP 7. START SAGE IN DOCKER  (Ubuntu)
+==========================================================================
+cd ~/sage
+docker compose pull
+docker compose up -d --no-build
+docker compose ps
+#   4 containers "Up"; panels on 0.0.0.0:9081 and 0.0.0.0:9082
+
+# Check from Ubuntu: both APIs and the database answer
+curl -s http://localhost:9081/api/user/status
+curl -s http://localhost:9082/api/admin/status
+#   ..."database":"Up" / "database":"ok"...
+
+# Check from WINDOWS on the server (browser): http://localhost:9081 and http://localhost:9082
+# If Windows cannot open them but Ubuntu can: run  wsl --shutdown  in PowerShell, open Ubuntu again,
+# then  cd ~/sage && docker compose up -d --no-build  and try again.
+
+# Logs when something is wrong:
+docker compose logs --tail 50 user-api
+docker compose logs --tail 50 admin-api
+
+
+==========================================================================
+STEP 8. KEEP WSL + DOCKER RUNNING AFTER A REBOOT  (PowerShell as Administrator)
+==========================================================================
+# WSL stops when nobody uses it. This task starts it at boot (asks for your Windows password so it also runs
+# when nobody is logged on). Docker then starts the containers itself (restart: unless-stopped).
+schtasks /Create /TN "WSL keep-alive" /TR "wsl.exe -d Ubuntu-24.04 -- sleep infinity" /SC ONSTART /RU <windows user> /RP *
+# Test it later: reboot the server, wait 2 minutes, open http://localhost:9081 on the server.
+
+
+==========================================================================
+STEP 9. OLD ORDER FORM PDFs INTO DOCKER  (Ubuntu, once, before switching)
+==========================================================================
+# The IIS APIs keep PDFs in the folder of OrderFormPdf:StoragePath (default D:\storage\order-forms; check the
+# server's appsettings). Copy them into Docker's shared volume (1654 = the user the API containers run as):
+ls /mnt/d/storage/order-forms
+docker run --rm -v sage_order-forms:/data -v /mnt/d/storage/order-forms:/src:ro alpine sh -c "cp -r /src/. /data/ && chown -R 1654:1654 /data"
+# (A missing PDF is made again the first time it is opened in the User Panel anyway.)
+
+
+==========================================================================
+STEP 10. SWITCH THE DOMAINS FROM IIS TO DOCKER  (PowerShell as Administrator)
+==========================================================================
+# 10a. IIS needs "Application Request Routing" (ARR 3.0) to pass requests on to Docker. Download and install
+#      it from Microsoft: https://www.iis.net/downloads/microsoft/application-request-routing
+#      (URL Rewrite is already installed: the panels use it.) Then turn the proxy on:
+Import-Module WebAdministration
+Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'enabled' -Value 'True'
+
+# 10b. Two tiny proxy sites (just a web.config each):
+New-Item -ItemType Directory -Force C:\sage\proxy\userpanel, C:\sage\proxy\adminpanel
+$cfg = '<?xml version="1.0" encoding="UTF-8"?><configuration><system.webServer><rewrite><rules><rule name="Docker" stopProcessing="true"><match url="(.*)" /><action type="Rewrite" url="http://localhost:PORT/{R:1}" /></rule></rules></rewrite></system.webServer></configuration>'
+Set-Content -Encoding UTF8 C:\sage\proxy\userpanel\web.config  ($cfg -replace 'PORT','9081')
+Set-Content -Encoding UTF8 C:\sage\proxy\adminpanel\web.config ($cfg -replace 'PORT','9082')
+
+# 10c. Find the names of today's IIS sites that own the domains:
+Get-Website | Select-Object Name, State, @{n='Bindings';e={$_.bindings.Collection.bindingInformation -join ', '}}
+
+# 10d. User Panel first: take the domain off the old site, give it to the proxy site.
+Remove-WebBinding -Name "<old User Panel site name>" -Protocol http -Port 80 -HostHeader "userpanel.new.ocpwebserver.com"
+New-Website -Name "Sage User Panel (Docker)" -PhysicalPath C:\sage\proxy\userpanel -Port 80 -HostHeader "userpanel.new.ocpwebserver.com"
+# Open http://userpanel.new.ocpwebserver.com, sign in, check orders, PDF, Word. If all good, the Admin Panel:
+Remove-WebBinding -Name "<old Admin Panel site name>" -Protocol http -Port 80 -HostHeader "adminpanel.new.ocpwebserver.com"
+New-Website -Name "Sage Admin Panel (Docker)" -PhysicalPath C:\sage\proxy\adminpanel -Port 80 -HostHeader "adminpanel.new.ocpwebserver.com"
+# Users must sign in again once (Docker's APIs have their own sign-in keys).
+
+# GOING BACK to IIS (if something is wrong):
+Remove-Website -Name "Sage User Panel (Docker)"
+New-WebBinding -Name "<old User Panel site name>" -Protocol http -Port 80 -HostHeader "userpanel.new.ocpwebserver.com"
+#   (same two lines with "Admin" for the Admin Panel)
+
+# Later, when Docker has run fine for a while: stop the old IIS panel and API sites (keep their folders as backup).
+#   Stop-Website -Name "<old site name>"
+
+
+==========================================================================
+UPDATING AFTER A NEW VERSION  (every time)
+==========================================================================
+# 1. On your PC: git commit + git push; wait until GitHub > Actions is green (new images are published).
+# 2. Database changes, if any: run the release SQL on the server's database FIRST (Docker does not change the DB).
+# 3. On the server, in PowerShell (no need to open Ubuntu):
+wsl -d Ubuntu-24.04 -- bash -lc "cd ~/sage && docker compose pull && docker compose up -d --no-build && docker image prune -f"
+# 4. Check: http://userpanel.new.ocpwebserver.com  (Ctrl+F5)
+
+
+==========================================================================
+EVERYDAY COMMANDS  (Ubuntu, in ~/sage)
+==========================================================================
+docker compose ps                         # what is running
+docker compose logs --tail 50 user-api    # last log lines (admin-api, user-panel, admin-panel)
+docker compose restart user-api           # restart one app
+docker compose down                       # stop all (start again: docker compose up -d --no-build)
+cp /mnt/c/sage/.env ~/sage/ && docker compose up -d --no-build    # after changing C:\sage\.env

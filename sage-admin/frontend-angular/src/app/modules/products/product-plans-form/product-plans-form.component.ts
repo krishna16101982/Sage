@@ -4,7 +4,7 @@ import { RouterLink } from '@angular/router';
 import { Alert } from '../../../component/alert/alert';
 import { ProductsService } from '../../../services/products/products.service';
 import { errorText } from '../../../services/rest/global-rest-service';
-import { DURATION_UNITS, type DurationUnit, type Product, type ProductPlan } from '../../../shared/interfaces/product.interface';
+import { DURATION_UNITS, PRICE_TYPES, type DurationUnit, type PriceType, type Product, type ProductPlan } from '../../../shared/interfaces/product.interface';
 import { formatInr } from '../../../shared/utils/format';
 
 /** Plan form: create a plan for `product`, or edit `plan`. Price and cost are per unit (INR) for one plan term. */
@@ -30,6 +30,13 @@ export class ProductPlansForm implements OnInit {
   sortOrder = 0;
   active = true;
   readonly price = signal<number | null>(null);
+  /** How the plan is priced; base + extra: the price covers the first includedUnits units, each unit above costs extraUnitPrice. */
+  protected readonly priceTypes = PRICE_TYPES;
+  readonly priceType = signal<PriceType>('Fixed');
+  readonly priceTypeHint = computed(() => PRICE_TYPES.find((t) => t.value === this.priceType())?.hint ?? '');
+  includedUnits: number | null = null;
+  extraUnitPrice: number | null = null;
+  extraUnitCost: number | null = 0;
   readonly cost = signal<number | null>(null);
   readonly error = signal<string | null>(null);
   readonly busy = signal(false);
@@ -54,6 +61,10 @@ export class ProductPlansForm implements OnInit {
       this.durationUnit = p.durationUnit;
       this.durationCount = p.durationCount;
       this.price.set(p.price);
+      this.priceType.set(p.priceType ?? (p.hasSeatPrices ? 'SeatRanges' : p.includedUnits ? 'BasePlusExtra' : p.price === 0 ? 'Open' : 'Fixed'));
+      this.includedUnits = p.includedUnits ?? null;
+      this.extraUnitPrice = p.extraUnitPrice ?? null;
+      this.extraUnitCost = p.extraUnitCost ?? 0;
       this.cost.set(p.cost);
       this.sortOrder = p.sortOrder;
       this.active = p.isActive;
@@ -69,12 +80,16 @@ export class ProductPlansForm implements OnInit {
         description: this.description || undefined,
         durationUnit: this.durationUnit,
         durationCount: Number(this.durationCount) || 0,
-        price: Number(this.price()),
+        price: this.priceType() === 'Open' ? 0 : Number(this.price()),
+        priceType: this.priceType(),
         cost: Number(this.cost()),
         sortOrder: Number(this.sortOrder) || 0,
         includedItemTitle: this.includedItemTitle.trim() || undefined,
         includedItemDescription: this.includedItemDescription.trim() || undefined,
         includedItemQuantity: this.includedItemQuantity === null || `${this.includedItemQuantity}` === '' ? undefined : Number(this.includedItemQuantity),
+        includedUnits: this.priceType() === 'BasePlusExtra' ? Number(this.includedUnits) || 0 : null,
+        extraUnitPrice: this.priceType() === 'BasePlusExtra' ? Number(this.extraUnitPrice) : null,
+        extraUnitCost: this.priceType() === 'BasePlusExtra' ? Number(this.extraUnitCost) || 0 : null,
       };
       const p = this.plan();
       if (p) await this.service.updatePlan(p.id, { ...data, isActive: this.active });

@@ -21,6 +21,7 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using SageCommonLib.AppFunctions;
 using SageCommonLib.AppFunctions.Interfaces;
+using SageCommonLib.CompanyApi;
 using SageCommonLib.Email;
 using SageCommonLib.Globals;
 using SageCommonLib.Models;
@@ -126,7 +127,12 @@ namespace SageUserApi
             services.AddScoped<ICustomerFunctions, CustomerFunctions>();
             services.AddScoped<ISaleFunctions, SaleFunctions>();
             services.AddScoped<IOrderFormFunctions, OrderFormFunctions>();
+            services.AddScoped<IQuotationFunctions, QuotationFunctions>();
             services.AddScoped<ILeadFunctions, LeadFunctions>();
+            // The i2k2 company API (search / add companies): "CompanyApi" settings; each API's page and tokens in companyapi-endpoints.json.
+            services.AddSageCompanyApi(Configuration);
+            services.AddSingleton<CompanyApiListCache>();
+            services.AddScoped<ICompanyApiLookups, CompanyApiLookups>();
             services.Configure<OrderFormPdfSettings>(Configuration.GetSection(ApplicationConstants.ConfigSettingNames.OrderFormPdf));
             services.AddScoped<IOrderFormPdfFunctions, OrderFormPdfFunctions>();
         }

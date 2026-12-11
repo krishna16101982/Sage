@@ -1,7 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { GlobalRestService } from '../rest/global-rest-service';
-import type { CurrentUser, LoginResponse } from '../../shared/interfaces/auth.interface';
+import type { AuthOptions, CurrentUser, LoginResponse } from '../../shared/interfaces/auth.interface';
 
 /** Signed-in sales user and session actions. The session is restored from the refresh cookie when the app starts. */
 @Injectable({ providedIn: 'root' })
@@ -12,6 +12,9 @@ export class AuthService {
   /** The signed-in sales user, or null. */
   readonly user = signal<CurrentUser | null>(null);
   readonly isManager = computed(() => this.user()?.isManager ?? false);
+  /** How sign-in works on this server (AuthSettings:LoginSource). With i2k2 there is no change / forgot password here. */
+  readonly options = signal<AuthOptions>({ loginSource: 'Database', canChangePassword: true });
+  readonly usesI2k2 = computed(() => this.options().loginSource === 'CompanyApi');
 
   constructor() {
     this.api.onSessionExpired = () => {
@@ -22,6 +25,10 @@ export class AuthService {
 
   /** Runs once at start-up (see app.config.ts). Never throws: a failed restore just means "signed out". */
   async restore(): Promise<void> {
+    await Promise.all([this.loadOptions(), this.restoreSession()]);
+  }
+
+  private async restoreSession(): Promise<void> {
     try {
       this.user.set((await this.api.refreshSession())?.user ?? null);
     } catch {
@@ -29,10 +36,32 @@ export class AuthService {
     }
   }
 
+  /** The server has answered (options() is its real setting, not the default). */
+  private optionsLoaded = false;
+
+  /**
+   * Asks the server again when it gave no answer yet (e.g. the API was restarting when the page opened), so pages that
+   * depend on it, like Add company with i2k2, are right without a page reload. Never throws.
+   */
+  async ensureOptions(): Promise<void> {
+    if (!this.optionsLoaded) await this.loadOptions();
+  }
+
+  /** Never throws: without an answer the page keeps the Sage (database) sign-in until it is asked again. */
+  private async loadOptions(): Promise<void> {
+    try {
+      this.options.set(await this.api.get<AuthOptions>('/api/user/auth/options'));
+      this.optionsLoaded = true;
+    } catch {
+      /* keep the defaults */
+    }
+  }
+
   async login(username: string, password: string): Promise<CurrentUser> {
     const data = await this.api.post<LoginResponse>('/api/user/auth/login', { username, password });
     this.api.setAccessToken(data.accessToken);
     this.user.set(data.user);
+    await this.ensureOptions();
     return data.user;
   }
 

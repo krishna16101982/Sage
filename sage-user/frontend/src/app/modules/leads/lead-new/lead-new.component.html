@@ -1,0 +1,178 @@
+<div class="stack">
+  <app-page-header title="Add New Lead" backLink="/leads" backLabel="Back to Lead Records" />
+  @if (error()) { <app-alert kind="error">{{ error() }}</app-alert> }
+  @if (places.error()) { <app-alert kind="error">{{ places.error() }}</app-alert> }
+
+  @if (step() === 'company') {
+    <section class="card">
+      <div class="card-body stack-sm">
+        <label class="field-label" for="ln-company">Company Name <span class="req">*</span></label>
+        <!-- The company box and Next on one row. -->
+        <div class="ln-row">
+          <div class="ln-search">
+            <input id="ln-company" class="field" type="text" autocomplete="off" maxlength="200" placeholder="Type the company name"
+                   [ngModel]="companyName()" (ngModelChange)="typed($event)" (keydown.enter)="$event.preventDefault(); next()" />
+            @if (places.on()) {
+              @if (i2k2Matches().length > 0) {
+                <div class="search-results" role="listbox" aria-label="Companies in i2k2">
+                  @for (m of i2k2Matches(); track m.i2k2CompanyId) {
+                    <button type="button" class="search-result" role="option" (click)="pickI2k2(m)">
+                      <span>{{ m.name }}</span>
+                      <span class="hint">{{ m.contactName ?? '' }}{{ m.contactName ? ' · ' : '' }}{{ m.sageId ? 'in Sage' : 'i2k2' }}</span>
+                    </button>
+                  }
+                </div>
+              }
+            } @else if (matches().length > 0) {
+              <div class="search-results" role="listbox" aria-label="Matching companies">
+                @for (c of matches(); track c.id) {
+                  <button type="button" class="search-result" role="option" (click)="pick(c)">
+                    <span>{{ c.name }}</span>
+                    <span class="hint">{{ c.city ?? '' }}</span>
+                  </button>
+                }
+              </div>
+            }
+          </div>
+          <button type="button" class="btn btn-primary" [disabled]="busy()" (click)="next()">{{ busy() ? 'Loading...' : 'Next >>>' }}</button>
+        </div>
+        <p class="hint">
+          @if (company(); as c) {
+            Existing company: <strong>{{ c.name }}</strong>. Its contact details are filled in on the next step.
+          } @else if (i2k2Pick(); as p) {
+            i2k2 company: <strong>{{ p.name }}</strong>. Its details are filled in from i2k2 on the next step.
+          } @else if (searching()) {
+            Searching{{ places.on() ? ' i2k2' : '' }}...
+          } @else if (places.on()) {
+            Pick a company from i2k2's list, or carry on with a new name: the company is added in i2k2 and Sage when you save the lead.
+          } @else {
+            Pick a company from the list, or carry on with a new name: the company is added when you save the lead.
+          }
+        </p>
+      </div>
+    </section>
+  } @else {
+    <form class="form lead-form stack" (ngSubmit)="save()">
+      <section class="card">
+        <div class="card-body stack-sm">
+          <h2 class="section-title">Client's Details</h2>
+          @if (i2k2Note()) { <p class="hint">{{ i2k2Note() }}</p> }
+          <div class="lf-grid">
+            <label class="field-label">Company Full Name <span class="req">*</span>
+              <input class="field" name="companyName" maxlength="200" [disabled]="!!company()" [title]="company() ? 'An existing company' : ''"
+                     [ngModel]="companyName()" (ngModelChange)="companyName.set($event)" />
+            </label>
+            <label class="field-label">Client Name <span class="req">*</span>
+              <input class="field" name="clientName" maxlength="150" [ngModel]="form().clientName" (ngModelChange)="set('clientName', $event)" />
+            </label>
+            <label class="field-label">Email Address <span class="req">*</span>
+              <input class="field" name="clientEmail" type="email" maxlength="256" [ngModel]="form().clientEmail" (ngModelChange)="set('clientEmail', $event)" />
+            </label>
+            <label class="field-label">Phone Number <span class="req">*</span>
+              <input class="field" name="clientPhone" maxlength="20" [ngModel]="form().clientPhone" (ngModelChange)="set('clientPhone', $event)" />
+            </label>
+            <label class="field-label">Street Address
+              <input class="field" name="clientAddress" maxlength="500" [ngModel]="form().clientAddress" (ngModelChange)="set('clientAddress', $event)" />
+            </label>
+            @if (places.on()) {
+              @let req = newI2k2Company();
+              <label class="field-label">State @if (req) { <span class="req">*</span> }
+                <select class="field" name="clientState" [ngModel]="form().clientState" (ngModelChange)="chooseState($event)">
+                  <option value="">{{ places.wait('state', form().clientState) }}</option>
+                  @for (n of places.names(places.states(), form().clientState); track n) { <option [value]="n">{{ n }}</option> }
+                </select>
+              </label>
+              <label class="field-label">City @if (req) { <span class="req">*</span> }
+                <select class="field" name="clientCity" [disabled]="!form().clientState" [ngModel]="form().clientCity" (ngModelChange)="set('clientCity', $event)">
+                  <option value="">{{ places.wait('city', form().clientState) }}</option>
+                  @for (n of places.names(places.cities(), form().clientCity); track n) { <option [value]="n">{{ n }}</option> }
+                </select>
+              </label>
+              @if (req) {
+                <label class="field-label">Industry <span class="req">*</span>
+                  <select class="field" name="industryId" [ngModel]="industryId()" (ngModelChange)="industryId.set($event)">
+                    <option [ngValue]="null">{{ places.loading() ? 'Loading from i2k2...' : '— Select Industry —' }}</option>
+                    @for (v of places.industries(); track v.id) { <option [ngValue]="v.id">{{ v.name }}</option> }
+                  </select>
+                </label>
+              }
+            } @else {
+              <label class="field-label">State
+                <input class="field" name="clientState" maxlength="100" [ngModel]="form().clientState" (ngModelChange)="set('clientState', $event)" />
+              </label>
+              <label class="field-label">City
+                <input class="field" name="clientCity" maxlength="100" [ngModel]="form().clientCity" (ngModelChange)="set('clientCity', $event)" />
+              </label>
+            }
+            <label class="field-label">Country
+              <input class="field" name="clientCountry" maxlength="100" [ngModel]="form().clientCountry" (ngModelChange)="set('clientCountry', $event)" />
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-body stack-sm">
+          <h2 class="section-title">Lead Information</h2>
+          @if (options(); as o) {
+            <div class="lf-grid">
+              <label class="field-label">Lead Status <span class="req">*</span>
+                <select class="field" name="statusId" [ngModel]="form().statusId" (ngModelChange)="set('statusId', $event)">
+                  @for (s of o.statuses; track s.id) { <option [ngValue]="s.id">{{ s.name }}</option> }
+                </select>
+              </label>
+              @if (isJunk()) {
+                <label class="field-label">Junk status reason
+                  <input class="field" name="statusReason" maxlength="500" [ngModel]="form().statusReason" (ngModelChange)="set('statusReason', $event)" />
+                </label>
+              }
+              <label class="field-label">Lead Source <span class="req">*</span>
+                <select class="field" name="sourceId" [ngModel]="form().sourceId" (ngModelChange)="set('sourceId', $event)">
+                  <option [ngValue]="null">— Select Lead Source —</option>
+                  @for (s of o.sources; track s.id) { <option [ngValue]="s.id">{{ s.name }}</option> }
+                </select>
+              </label>
+              <!-- The category only filters the products (not saved). -->
+              <label class="field-label">Category
+                <select class="field" name="categoryId" [ngModel]="categoryId()" (ngModelChange)="chooseCategory($event)">
+                  <option [ngValue]="null">— All Categories —</option>
+                  @for (c of o.categories; track c.id) { <option [ngValue]="c.id">{{ c.name }}</option> }
+                </select>
+              </label>
+              <!-- One product per lead (saved as a list of one). -->
+              <label class="field-label">Product
+                <select class="field" name="productId" [ngModel]="form().productIds.length ? form().productIds[0] : null" (ngModelChange)="set('productIds', $event ? [$event] : [])">
+                  <option [ngValue]="null">— Select Product —</option>
+                  @for (p of products(); track p.id) { <option [ngValue]="p.id">{{ p.label }}</option> }
+                </select>
+              </label>
+              <label class="field-label">Follow Up Date <span class="req">*</span>
+                <input class="field" name="nextFollowUpDate" type="date" [ngModel]="form().nextFollowUpDate" (ngModelChange)="set('nextFollowUpDate', $event)" />
+              </label>
+              <label class="field-label">Expected Closer Date <span class="req">*</span>
+                <input class="field" name="closingDate" type="date" [ngModel]="form().closingDate" (ngModelChange)="set('closingDate', $event)" />
+              </label>
+              <label class="field-label">Web Site
+                <input class="field" name="website" maxlength="256" placeholder="www.example.com" [ngModel]="form().website" (ngModelChange)="set('website', $event)" />
+              </label>
+              <label class="field-label lf-wide">Description <span class="req">*</span>
+                <textarea class="field" name="requirement" rows="4" maxlength="2000" [ngModel]="form().requirement" (ngModelChange)="set('requirement', $event)"></textarea>
+              </label>
+            </div>
+          } @else {
+            <p class="text-sm text-muted">Loading...</p>
+          }
+        </div>
+      </section>
+
+      @if (submitted() && problems().length > 0) {
+        <app-alert kind="error">@for (p of problems(); track p) { <div>{{ p }}</div> }</app-alert>
+      }
+      <div class="row-tight">
+        <button type="button" class="btn btn-secondary" (click)="back()">&lt;&lt; Change company</button>
+        <span class="spacer"></span>
+        <button type="submit" class="btn btn-primary" [disabled]="busy() || !options()">{{ busy() ? 'Saving...' : 'Save' }}</button>
+      </div>
+    </form>
+  }
+</div>

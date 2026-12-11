@@ -3,11 +3,29 @@ using SageCommonLib.Models.Paging;
 
 namespace SageUserApi.Models.HttpPost
 {
+    /// <summary>
+    /// Body of POST api/user/customers/i2k2/{id} from the lead form: the company's details as entered, saved on the Sage
+    /// company of that i2k2 company (the old ones are kept in dbo.CustomerDetailHistory). Empty = keep what is saved.
+    /// No body (the order form): the Sage company as it is, or added from i2k2's details.
+    /// </summary>
+    public class HttpI2k2CompanyPostParams
+    {
+        public string Name { get; set; }
+        public string ContactPerson { get; set; }
+        public string Email { get; set; }
+        public string Phone { get; set; }
+        public string Address { get; set; }
+        public string City { get; set; }
+        public string State { get; set; }
+        public string Country { get; set; }
+    }
+
     /// <summary>Body of POST api/user/customers.</summary>
-    public class HttpCustomerPostParams
+    public class HttpCustomerPostParams : SageCommonLib.Models.CompanyDetailsInput
     {
         public string Name { get; set; } = string.Empty;
         public string ContactPerson { get; set; }
+        public string ContactDesignation { get; set; }
         public string Email { get; set; }
         public string Phone { get; set; }
         public string Gstin { get; set; }
@@ -15,6 +33,15 @@ namespace SageUserApi.Models.HttpPost
         public string City { get; set; }
         public string State { get; set; }
         public string Country { get; set; }
+
+        // Add company with i2k2 sign-in (AuthSettings:LoginSource = CompanyApi): the values chosen from the i2k2 lists, by
+        // their i2k2 ids. The server looks up their names itself; State, City, IndustryId, BusinessTypeId and
+        // CustomerTypeId are then taken from these, not from the fields above.
+        public string I2k2StateId { get; set; }
+        public string I2k2CityId { get; set; }
+        public string I2k2IndustryId { get; set; }
+        public string I2k2BusinessTypeId { get; set; }
+        public string I2k2CustomerTypeId { get; set; }     
     }
 
     /// <summary>
@@ -74,5 +101,21 @@ namespace SageUserApi.Models.Filter
         public string Status { get; set; }
         public DateOnly? SoldFrom { get; set; }
         public DateOnly? SoldTo { get; set; }
+        /// <summary>true: quotations (Quotations page) instead of orders; QuoteStatus Pending / Approved / Rejected narrows them.</summary>
+        public bool Quotes { get; set; }
+        public string QuoteStatus { get; set; }
+    }
+
+    /// <summary>PUT api/user/quotations/{id}/status: Approved or Rejected, with an optional comment.</summary>
+    public class HttpQuotationStatusParams
+    {
+        public string Status { get; set; }
+        public string Comment { get; set; }
+    }
+
+    /// <summary>POST api/user/quotations/{id}/comments.</summary>
+    public class HttpQuotationCommentParams
+    {
+        public string Comment { get; set; }
     }
 }

@@ -48,18 +48,14 @@ namespace SageUserApi.Controllers
         {
             var (_sale, _fr) = await _orderFormFunctions.CreateOrderAsync(_params, _user, ClientIp, _ct);
             // The order form PDF is made and saved by order number right away (a failure is logged; it is made again when opened).
-            if (_fr.Status && _sale != null) await _orderFormPdfFunctions.CreateAsync(_sale.Id, _ct);
+            if (_fr.Status && _sale != null) await _orderFormPdfFunctions.CreateAsync(_sale.Id, _user, _ct);
+            // A lead given is linked by the procedure; the quotation becomes the lead's order when approved.
             if (_fr.Status && _sale != null)
             {
-                if (_params?.LeadId is Guid _leadId)
+                if (_params?.LeadId == null)
                 {
-                    // Made from a lead: the lead now shows this order.
-                    await _leadFunctions.LinkOrderAsync(_leadId, _sale.Id, _user, _ct);
-                }
-                else
-                {
-                    // "No lead": a lead is created for the same company (its other fields are filled in later).
-                    LeadDto _lead = await _leadFunctions.CreateForOrderAsync(_sale.Id, _sale.CustomerId, _params?.PrimaryContact, _user, ClientIp, _ct);
+                    // "No lead": a Proposal lead is created for the same company (its other fields are filled in later).
+                    LeadDto _lead = await _leadFunctions.CreateForQuoteAsync(_sale.Id, _sale.CustomerId, _params?.PrimaryContact, _user, ClientIp, _ct);
                     if (_lead != null)
                     {
                         _sale.LeadId = _lead.Id;
@@ -78,7 +74,7 @@ namespace SageUserApi.Controllers
         public Task<IActionResult> UpdateOrder(Guid saleId, [FromBody] HttpOrderFormPostParams _params, CancellationToken _ct) => WithUserAsync("C:OrderForm:UpdateOrder", async _user =>
         {
             var (_sale, _fr) = await _orderFormFunctions.UpdateOrderAsync(saleId, _params, _user, ClientIp, _ct);
-            if (_fr.Status && _sale != null) await _orderFormPdfFunctions.CreateAsync(_sale.Id, _ct);
+            if (_fr.Status && _sale != null) await _orderFormPdfFunctions.CreateAsync(_sale.Id, _user, _ct);
             return Result(_sale, _fr);
         }, _ct);
 
