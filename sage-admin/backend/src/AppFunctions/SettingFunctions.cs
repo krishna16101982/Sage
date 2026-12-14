@@ -110,50 +110,104 @@ namespace SageAdminApi.AppFunctions
 
         public async Task<(List<SettingDto> settings, IFunctionReturn functionReturn)> GetSettingsAsync(CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Setting:GetSettings";
+            List<SettingDto> _settings = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            #endregion
+
             try
             {
-                (IFunctionReturn _functionReturn, List<SettingDto> _settings) = await ReadSettingsAsync(null, _methodName, _ct);
-                return _functionReturn.Status ? (_settings, _functionReturn) : (null, _functionReturn);
+                (_functionReturn, _settings) = await ReadSettingsAsync(null, _methodName, _ct);
+                if (_functionReturn.Status)
+                {
+                }
+                else
+                {
+                    _settings = null;
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _settings = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_settings, _functionReturn);
         }
 
         public async Task<(SettingDto setting, IFunctionReturn functionReturn)> UpdateSettingAsync(string _key, HttpSettingPutParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Setting:UpdateSetting";
+            SettingDto _setting = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            IFunctionReturn _readReturn = null;
+            List<SettingDto> _found = null;
+            SettingDto _existing = null;
+            string _value = null;
+            string _error = null;
+            IFunctionReturn _reread = null;
+            List<SettingDto> _after = null;
+            SettingDto _updated = null;
+            #endregion
+
             try
             {
-                (IFunctionReturn _readReturn, List<SettingDto> _found) = await ReadSettingsAsync(_key ?? string.Empty, _methodName, _ct);
-                if (!_readReturn.Status) return (null, _readReturn);
-                SettingDto _existing = _found.Count > 0 ? _found[0] : null;
-                if (_existing == null) return (null, ApplicationCommonFunctions.NotFound("Setting not found.", _methodName));
-
-                (string _value, string _error) = Check(_existing, _params?.Value);
-                if (_error != null) return (null, Invalid(_error, _methodName));
-
-                (IFunctionReturn _functionReturn, long _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.SettingUpdate, new[]
+                (_readReturn, _found) = await ReadSettingsAsync(_key ?? string.Empty, _methodName, _ct);
+                if (_readReturn.Status == false)
                 {
-                    P("@SettingKey", _existing.Key), P("@SettingValue", _value), P("@ActorUserId", _actorUserId)
-                }, _methodName, "Setting saved.", _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                (IFunctionReturn _reread, List<SettingDto> _after) = await ReadSettingsAsync(_existing.Key, _methodName, _ct);
-                EnsureRead(_reread);
-                SettingDto _updated = _after[0];
-                await _auditFunctions.LogAsync(_actorUserId, ApplicationEnumeration.AuditAction.Update.ToString(), ApplicationEnumeration.ObjectType.Setting.ToString(),
-                    _existing.Key, new { _existing.Label, Value = _existing.Value }, new { _updated.Label, Value = _updated.Value }, _ipAddress, _ct);
-                return (_updated, _functionReturn);
+                    _setting = null;
+                    _functionReturn = _readReturn;
+                }
+                else
+                {
+                    _existing = _found.Count > 0 ? _found[0] : null;
+                    if (_existing == null)
+                    {
+                        _setting = null;
+                        _functionReturn = ApplicationCommonFunctions.NotFound("Setting not found.", _methodName);
+                    }
+                    else
+                    {
+                        (_value, _error) = Check(_existing, _params?.Value);
+                        if (_error != null)
+                        {
+                            _setting = null;
+                            _functionReturn = Invalid(_error, _methodName);
+                        }
+                        else
+                        {
+                            (_functionReturn, long _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.SettingUpdate, new[]
+                            {
+                                P("@SettingKey", _existing.Key), P("@SettingValue", _value), P("@ActorUserId", _actorUserId)
+                            }, _methodName, "Setting saved.", _ct);
+                            if (_functionReturn.Status == false)
+                            {
+                                _setting = null;
+                            }
+                            else
+                            {
+                                (_reread, _after) = await ReadSettingsAsync(_existing.Key, _methodName, _ct);
+                                EnsureRead(_reread);
+                                _updated = _after[0];
+                                await _auditFunctions.LogAsync(_actorUserId, ApplicationEnumeration.AuditAction.Update.ToString(), ApplicationEnumeration.ObjectType.Setting.ToString(),
+                                    _existing.Key, new { _existing.Label, Value = _existing.Value }, new { _updated.Label, Value = _updated.Value }, _ipAddress, _ct);
+                                _setting = _updated;
+                            }
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _setting = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_setting, _functionReturn);
         }
     }
 }

@@ -1,0 +1,149 @@
+#####################################################################################################################
+#  Sage deploy 2026-12-14
+#  - Admin API + User API: ixcheck code style (one model per file + interfaces, controller blocks, single-return
+#    functions). Same endpoints, same JSON, same procedures - nothing changes for the panels.
+#  - User Panel: New quotation explains when the lead's product has no plans/prices in the price list.
+#  - Server setting: the User Panel signs in, searches and adds companies from Sage's own database (not i2k2), for now.
+#  NOT in this deploy: no database scripts (none since 2026-12-11), Admin Panel unchanged.
+#  Run the commands yourself in PowerShell, one block at a time, top to bottom.
+#####################################################################################################################
+
+
+=====================================================================================================================
+ PART A - ON YOUR PC
+=====================================================================================================================
+
+# ---- A1. Commit and push (optional, but then the server matches git) ----
+cd D:\Project\Sage
+
+git add -A -- . ':!sage.bak' ':!**/PublishProfiles/**'
+
+git status --short
+#   Check: sage.bak, .env, PublishProfiles, appsettings.Local.json and companyapi-endpoints.json must NOT be in the list.
+
+git commit -m "APIs in the ixcheck style (models + interfaces, controller blocks, single-return functions); quotation form explains a lead product without plans" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+
+git push
+
+
+# ---- A2. Build and publish the 3 changed projects into one deploy folder ----
+#   Close Visual Studio, extra browsers and old "ng serve" / dotnet windows first: the PC ran out of memory on 12-14.
+dotnet build-server shutdown
+
+$release = '2026-12-14'
+
+$deploy  = "D:\SageDeploy\$release"
+
+if (Test-Path $deploy) { Remove-Item $deploy -Recurse -Force }
+
+New-Item -ItemType Directory -Force $deploy | Out-Null
+
+# Admin API
+dotnet publish D:\Project\Sage\sage-admin\backend\src\SageAdminApi.csproj -c Release -o "$deploy\AdminAPI"
+
+# User API
+dotnet publish D:\Project\Sage\sage-user\backend\src\SageUserApi.csproj -c Release -o "$deploy\UserAPI"
+
+# User Panel (production build = userapi.new.ocpwebserver.com)
+cd D:\Project\Sage\sage-user\frontend
+
+npm run build
+#   If it stops with "JavaScript heap out of memory":  $env:NODE_OPTIONS = "--max-old-space-size=4096"; npm run build
+
+Copy-Item -Recurse dist\sage-user-angular\browser "$deploy\UserPanel"
+
+# Check: 3 folders - AdminAPI, UserAPI, UserPanel
+Get-ChildItem $deploy
+
+# The publish must not carry your PC's secrets (expect False, False):
+Test-Path "$deploy\AdminAPI\appsettings.Local.json"
+
+Test-Path "$deploy\UserAPI\appsettings.Local.json"
+
+# One zip to copy to the server (Remote Desktop: copy the zip, paste it on the server in D:\SageDeploy)
+Compress-Archive -Path "$deploy\*" -DestinationPath "D:\SageDeploy\sage-$release.zip" -Force
+
+
+=====================================================================================================================
+ PART B - ON THE SERVER (SR-52334-VM01), PowerShell "Run as administrator"
+=====================================================================================================================
+
+# ---- B1. Unpack ----
+$release = '2026-12-14'
+
+$deploy  = "D:\SageDeploy\$release"
+
+Expand-Archive -Path "D:\SageDeploy\sage-$release.zip" -DestinationPath $deploy -Force
+
+Get-ChildItem $deploy -Recurse | Unblock-File
+
+
+# ---- B2. Keep a copy of the apps now running (the way back) ----
+$backup = "D:\SageDeploy\before-$release"
+
+robocopy D:\Sage\AdminAPI\backend    "$backup\AdminAPI"  /E /XD logs
+
+robocopy D:\Sage\UserAPI\backend     "$backup\UserAPI"   /E /XD logs
+
+robocopy D:\Sage\UserPanel\frontend  "$backup\UserPanel" /E
+#   robocopy exit codes 0-7 are OK.
+
+
+# ---- B3. Stop IIS (the API files are locked while they run) ----
+iisreset /stop
+
+
+# ---- B4. Copy the 3 apps (the server's own settings files are kept) ----
+robocopy "$deploy\AdminAPI"  D:\Sage\AdminAPI\backend   /E /XF web.config appsettings.Local.json companyapi-endpoints.json
+
+robocopy "$deploy\UserAPI"   D:\Sage\UserAPI\backend    /E /XF web.config appsettings.Local.json companyapi-endpoints.json
+
+robocopy "$deploy\UserPanel" D:\Sage\UserPanel\frontend /E /XF app-settings.json
+#   robocopy exit codes 0-7 are OK; 8 or more = something was not copied (look at the lines marked ERROR).
+
+
+# ---- B5. User Panel signs in from Sage's database (not i2k2) ----
+notepad D:\Sage\UserAPI\backend\appsettings.Local.json
+#   Inside "AuthSettings" set:   "LoginSource": "Database"
+#   No "AuthSettings" section? Add one before the last }  (put a comma after the } of the section above it):
+#       "AuthSettings": { "LoginSource": "Database" }
+#   Keep the rest of the file as it is (the "\\" in the connection string must stay double). Save.
+
+# Check the file is still valid JSON (prints Database):
+(Get-Content D:\Sage\UserAPI\backend\appsettings.Local.json -Raw | ConvertFrom-Json).AuthSettings.LoginSource
+
+# Every active sales user needs a Sage password to sign in now (WithPassword must equal Users for Active):
+sqlcmd -S '.\SQLEXPRESS' -E -d SageAdmin_Dev -C -Q "SET NOCOUNT ON; SELECT Status, COUNT(*) AS Users, SUM(CASE WHEN ISNULL(PasswordHash,'')='' THEN 0 ELSE 1 END) AS WithPassword FROM dbo.SalesUsers GROUP BY Status"
+#   Anyone without one (or who does not know it): set a new password in the Admin Panel (Sales users > edit).
+
+
+# ---- B6. Start IIS ----
+iisreset /start
+
+
+=====================================================================================================================
+ PART C - CHECK
+=====================================================================================================================
+ 1. The APIs answer:
+      Invoke-RestMethod http://userapi.new.ocpwebserver.com/api/user/auth/options | ConvertTo-Json
+        -> "loginSource": "Database"
+      http://adminapi.new.ocpwebserver.com/api/admin/auth/me -> 401 JSON = running
+      500.30 = did not start: Event Viewer > Windows Logs > Application, fix, then iisreset.
+ 2. User Panel (http://userpanel.new.ocpwebserver.com):
+    - Sign in with the Sage username / email and Sage password (no i2k2 text on the sign-in page).
+    - New Lead > Company: the search lists Sage's companies; "Add new" saves in Sage (state / city are text boxes).
+    - Lead Records > Generate Quote on a lead whose product has plans (Zoho, Freshworks, greytHR, LinkedIn Sales Nav):
+      category and product are chosen. On a product without plans (e.g. CrowdStrike) step 2 says why.
+    - Open Quotations, Order forms, Lead Records, My team: lists load as before.
+ 3. Admin Panel (http://adminpanel.new.ocpwebserver.com):
+    - Sign in, open Sales, Leads, Customers, Products, Sales users, Groups, Audit logs: lists load as before.
+    - Save something small (e.g. a setting or a lead list value) to see a save still works.
+
+ Undo the apps:  iisreset /stop, then copy back the "before" copies (settings files are inside them, unchanged):
+      robocopy "D:\SageDeploy\before-2026-12-14\AdminAPI"  D:\Sage\AdminAPI\backend   /E
+      robocopy "D:\SageDeploy\before-2026-12-14\UserAPI"   D:\Sage\UserAPI\backend    /E
+      robocopy "D:\SageDeploy\before-2026-12-14\UserPanel" D:\Sage\UserPanel\frontend /E
+      iisreset /start
+ Back to i2k2 sign-in later: "LoginSource": "CompanyApi" in the same file, then iisreset.
+ Email (forgot password) still cannot be sent from the server: its network cannot reach zimbra043.megavelocity.net
+ (all mail ports blocked) - waiting on the hosting / network team.

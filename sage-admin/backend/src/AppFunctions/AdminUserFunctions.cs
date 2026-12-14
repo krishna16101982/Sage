@@ -112,11 +112,28 @@ namespace SageAdminApi.AppFunctions
         /// <summary>Loads the target and enforces "only a Super Admin can change a Super Admin". Returns the failure, or null when allowed.</summary>
         private async Task<(AdminUserDto target, IFunctionReturn failure)> LoadTargetAsync(Guid _id, long? _actorUserId, string _methodName, CancellationToken _ct)
         {
-            AdminUserDto _target = await GetRowAsync(_id, _ct);
-            if (_target == null) return (null, ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.AdminUserNotFound, _methodName));
-            if (_target.IsSuperAdmin && !(await GetActorAsync(_actorUserId, _ct)).IsSuperAdmin)
-                return (null, Forbidden(ApplicationConstants.ValidationMessages.SuperAdminOnly, _methodName));
-            return (_target, null);
+            #region Local Variables
+            AdminUserDto _target = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            #endregion
+
+            _target = await GetRowAsync(_id, _ct);
+            if (_target == null)
+            {
+                _target = null;
+                _functionReturn = ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.AdminUserNotFound, _methodName);
+            }
+            else if (_target.IsSuperAdmin && !(await GetActorAsync(_actorUserId, _ct)).IsSuperAdmin)
+            {
+                _target = null;
+                _functionReturn = Forbidden(ApplicationConstants.ValidationMessages.SuperAdminOnly, _methodName);
+            }
+            else
+            {
+                _functionReturn = null;
+            }
+
+            return (_target, _functionReturn);
         }
 
         /// <summary>Audit snapshot: profile and group only, never password data.</summary>
@@ -132,115 +149,186 @@ namespace SageAdminApi.AppFunctions
 
         public async Task<(PagedResult<AdminUserDto> result, IFunctionReturn functionReturn)> GetAdminUsersAsync(AdminUserFilter _filter, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:AdminUser:GetAdminUsers";
+            PagedResult<AdminUserDto> _result = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            PaginationParams _paging = null;
+            string _status = null;
+            string _search = null;
+            SqlParameter _totalCount = null;
+            DataTable _dataTable = null;
+            #endregion
+
             try
             {
                 _filter = _filter ?? new AdminUserFilter();
-                PaginationParams _paging = new Pagination().GetPagingParams(_filter, SortKeys, "name");
+                _paging = new Pagination().GetPagingParams(_filter, SortKeys, "name");
                 if (string.IsNullOrWhiteSpace(_filter.SortDirection)) _paging.SortDirection = "ASC";
 
-                string _status = _filter.Status == ApplicationDatabaseConstants.Status.Active || _filter.Status == ApplicationDatabaseConstants.Status.Inactive
+                _status = _filter.Status == ApplicationDatabaseConstants.Status.Active || _filter.Status == ApplicationDatabaseConstants.Status.Inactive
                     || _filter.Status == ApplicationDatabaseConstants.Status.Locked ? _filter.Status : null;
-                string _search = string.IsNullOrWhiteSpace(_filter.Search) ? null : "%" + _filter.Search.Trim().EscapeLike() + "%";
-                var _totalCount = IntOut("@TotalCount");
-                (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.AdminUserGetPaged, new[]
+                _search = string.IsNullOrWhiteSpace(_filter.Search) ? null : "%" + _filter.Search.Trim().EscapeLike() + "%";
+                _totalCount = IntOut("@TotalCount");
+                (_functionReturn, _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.AdminUserGetPaged, new[]
                 {
                     P("@Search", _search), P("@Status", _status), P("@GroupPublicId", _filter.GroupId),
                     P("@SortBy", _paging.SortBy), P("@SortDirection", _paging.SortDirection), P("@Offset", _paging.Offset), P("@PageSize", _paging.PageSize), _totalCount
                 }, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                return (new PagedResult<AdminUserDto>
+                if (_functionReturn.Status == false)
                 {
-                    Items = _dataTable.MapRows(MapAdminUser),
-                    Page = _paging.Page,
-                    PageSize = _paging.PageSize,
-                    TotalCount = OutInt(_totalCount)
-                }, _functionReturn);
+                    _result = null;
+                }
+                else
+                {
+                    _result = new PagedResult<AdminUserDto>
+                    {
+                        Items = _dataTable.MapRows(MapAdminUser),
+                        Page = _paging.Page,
+                        PageSize = _paging.PageSize,
+                        TotalCount = OutInt(_totalCount)
+                    };
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _result = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_result, _functionReturn);
         }
 
         public async Task<(AdminUserDto user, IFunctionReturn functionReturn)> GetAdminUserAsync(Guid _id, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:AdminUser:GetAdminUser";
+            AdminUserDto _user = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            #endregion
+
             try
             {
-                AdminUserDto _user = await GetRowAsync(_id, _ct);
-                if (_user == null) return (null, ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.AdminUserNotFound, _methodName));
-                return (_user, new FunctionReturn { MethodName = _methodName });
+                _user = await GetRowAsync(_id, _ct);
+                if (_user == null)
+                {
+                    _user = null;
+                    _functionReturn = ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.AdminUserNotFound, _methodName);
+                }
+                else
+                {
+                    _functionReturn = new FunctionReturn { MethodName = _methodName };
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _user = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_user, _functionReturn);
         }
 
         public async Task<(List<GroupOption> groups, IFunctionReturn functionReturn)> GetGroupOptionsAsync(CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:AdminUser:GetGroupOptions";
+            List<GroupOption> _groups = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            StringBuilder _sqlQuery = null;
+            DataTable _dataTable = null;
+            #endregion
+
             try
             {
-                StringBuilder _sqlQuery = new StringBuilder();
+                _sqlQuery = new StringBuilder();
                 _sqlQuery.Append(" SELECT PublicId, Name, Code FROM dbo.PermissionGroups ");
                 _sqlQuery.Append(" WHERE Status = 'Active' ORDER BY Name ");
 
-                (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(_sqlQuery.ToString(), null, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-                return (_dataTable.MapRows(_row => new GroupOption { Id = _row.GetGuid("PublicId"), Name = _row.GetText("Name"), Code = _row.GetText("Code") }), _functionReturn);
+                (_functionReturn, _dataTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(_sqlQuery.ToString(), null, _methodName, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    _groups = null;
+                }
+                else
+                {
+                    _groups = _dataTable.MapRows(_row => new GroupOption { Id = _row.GetGuid("PublicId"), Name = _row.GetText("Name"), Code = _row.GetText("Code") });
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _groups = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_groups, _functionReturn);
         }
 
         public async Task<(AdminUserDto user, IFunctionReturn functionReturn)> CreateAdminUserAsync(HttpAdminUserPostParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
         {
             #region Local Variables
             string _methodName = "F:AdminUser:CreateAdminUser";
-            IFunctionReturn _functionReturn;
-            Guid _id;
+            AdminUserDto _created = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            Guid _id = Guid.Empty;
+            bool _isDone = false;
             #endregion
+
             try
             {
                 _functionReturn = ApplicationValidationFunctions.ValidateAdminUser(_params?.FirstName, _params?.LastName, _params?.Username?.Trim(), true, _params?.Email?.Trim(),
                     _params?.MobileNumber?.Trim(), _methodName);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-                _functionReturn = ApplicationValidationFunctions.ValidateNewPassword(_params.Password, _params.ConfirmPassword, _methodName);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                // The procedure checks duplicates and the group (must be active) under one lock.
-                try
+                if (_functionReturn.Status == false)
                 {
-                    _id = await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.AdminUserCreate, new[]
+                    _created = null;
+                }
+                else
+                {
+                    _functionReturn = ApplicationValidationFunctions.ValidateNewPassword(_params.Password, _params.ConfirmPassword, _methodName);
+                    if (_functionReturn.Status == false)
                     {
-                        P("@FirstName", Clean(_params.FirstName)), P("@LastName", Clean(_params.LastName)), P("@Username", _params.Username.Trim()),
-                        P("@Email", _params.Email.Trim()), P("@MobileNumber", Clean(_params.MobileNumber)),
-                        P("@PasswordHash", SecurityHash.HashPassword(_params.Password, _authSettings.PasswordHashIterations)),
-                        P("@GroupPublicId", _params.GroupId), P("@ActorUserId", _actorUserId)
-                    }, _ct);
-                }
-                catch (AppException ex)
-                {
-                    return (null, FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName));
-                }
+                        _created = null;
+                    }
+                    else
+                    {
+                        // The procedure checks duplicates and the group (must be active) under one lock.
+                        try
+                        {
+                            _id = await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.AdminUserCreate, new[]
+                            {
+                                P("@FirstName", Clean(_params.FirstName)), P("@LastName", Clean(_params.LastName)), P("@Username", _params.Username.Trim()),
+                                P("@Email", _params.Email.Trim()), P("@MobileNumber", Clean(_params.MobileNumber)),
+                                P("@PasswordHash", SecurityHash.HashPassword(_params.Password, _authSettings.PasswordHashIterations)),
+                                P("@GroupPublicId", _params.GroupId), P("@ActorUserId", _actorUserId)
+                            }, _ct);
+                        }
+                        catch (AppException ex)
+                        {
+                            _created = null;
+                            _functionReturn = FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName);
+                            _isDone = true;
+                        }
 
-                AdminUserDto _created = await GetRowAsync(_id, _ct);
-                await AuditAsync(_actorUserId, ApplicationEnumeration.AuditAction.Create, _id, null, Snapshot(_created), _ipAddress, _ct);
-                return (_created, Ok(_methodName, "Admin user created.", Constants.HttpStatusCodes.Created));
+                        if (_isDone == false)
+                        {
+                            _created = await GetRowAsync(_id, _ct);
+                            await AuditAsync(_actorUserId, ApplicationEnumeration.AuditAction.Create, _id, null, Snapshot(_created), _ipAddress, _ct);
+                            _functionReturn = Ok(_methodName, "Admin user created.", Constants.HttpStatusCodes.Created);
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _created = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_created, _functionReturn);
         }
 
         public async Task<(AdminUserDto user, IFunctionReturn functionReturn)> UpdateAdminUserAsync(Guid _id, HttpAdminUserPutParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
@@ -248,34 +336,59 @@ namespace SageAdminApi.AppFunctions
             #region Local Variables
             string _methodName = "F:AdminUser:UpdateAdminUser";
             IFunctionReturn _functionReturn;
+            AdminUserDto _user = null;
+            AdminUserDto _existing = null;
+            IFunctionReturn _failure = null;
+            AdminUserDto _updated = null;
             #endregion
+
             try
             {
                 _functionReturn = ApplicationValidationFunctions.ValidateAdminUser(_params?.FirstName, _params?.LastName, null, false, _params?.Email?.Trim(),
                     _params?.MobileNumber?.Trim(), _methodName);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                (AdminUserDto _existing, IFunctionReturn _failure) = await LoadTargetAsync(_id, _actorUserId, _methodName, _ct);
-                if (_failure != null) return (null, _failure);
-
-                // A group change replaces the user's group and bumps their permission version (new access on the next request).
-                (_functionReturn, _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.AdminUserUpdate, new[]
+                if (_functionReturn.Status == false)
                 {
-                    P("@PublicId", _id), P("@FirstName", Clean(_params.FirstName)), P("@LastName", Clean(_params.LastName)), P("@Email", _params.Email.Trim()),
-                    P("@MobileNumber", Clean(_params.MobileNumber)), P("@GroupPublicId", _params.GroupId), P("@ActorUserId", _actorUserId)
-                }, _methodName, null, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                AdminUserDto _updated = await GetRowAsync(_id, _ct);
-                await AuditAsync(_actorUserId, _existing.GroupId != _updated.GroupId ? ApplicationEnumeration.AuditAction.AssignGroup : ApplicationEnumeration.AuditAction.Update,
-                    _id, Snapshot(_existing), Snapshot(_updated), _ipAddress, _ct);
-                return (_updated, Ok(_methodName, "Admin user updated."));
+                    _user = null;
+                }
+                else
+                {
+                    (_existing, _failure) = await LoadTargetAsync(_id, _actorUserId, _methodName, _ct);
+                    if (_failure != null)
+                    {
+                        _user = null;
+                        _functionReturn = _failure;
+                    }
+                    else
+                    {
+                        // A group change replaces the user's group and bumps their permission version (new access on the next request).
+                        (_functionReturn, _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.AdminUserUpdate, new[]
+                        {
+                            P("@PublicId", _id), P("@FirstName", Clean(_params.FirstName)), P("@LastName", Clean(_params.LastName)), P("@Email", _params.Email.Trim()),
+                            P("@MobileNumber", Clean(_params.MobileNumber)), P("@GroupPublicId", _params.GroupId), P("@ActorUserId", _actorUserId)
+                        }, _methodName, null, _ct);
+                        if (_functionReturn.Status == false)
+                        {
+                            _user = null;
+                        }
+                        else
+                        {
+                            _updated = await GetRowAsync(_id, _ct);
+                            await AuditAsync(_actorUserId, _existing.GroupId != _updated.GroupId ? ApplicationEnumeration.AuditAction.AssignGroup : ApplicationEnumeration.AuditAction.Update,
+                                _id, Snapshot(_existing), Snapshot(_updated), _ipAddress, _ct);
+                            _user = _updated;
+                            _functionReturn = Ok(_methodName, "Admin user updated.");
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _user = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_user, _functionReturn);
         }
 
         public async Task<(AdminUserDto user, IFunctionReturn functionReturn)> SetStatusAsync(Guid _id, HttpUserStatusParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
@@ -283,32 +396,61 @@ namespace SageAdminApi.AppFunctions
             #region Local Variables
             string _methodName = "F:AdminUser:SetStatus";
             IFunctionReturn _functionReturn;
+            AdminUserDto _user = null;
+            string _status = null;
+            AdminUserDto _existing = null;
+            IFunctionReturn _failure = null;
+            AdminUserDto _updated = null;
             #endregion
+
             try
             {
-                string _status = _params?.Status;
+                _status = _params?.Status;
                 if (_status != ApplicationDatabaseConstants.Status.Active && _status != ApplicationDatabaseConstants.Status.Inactive)
-                    return (null, ApplicationCommonFunctions.BadRequest(ApplicationConstants.ValidationMessages.SalesStatusInvalid, _methodName));
-
-                (AdminUserDto _existing, IFunctionReturn _failure) = await LoadTargetAsync(_id, _actorUserId, _methodName, _ct);
-                if (_failure != null) return (null, _failure);
-                if (_status == ApplicationDatabaseConstants.Status.Inactive && (await GetActorAsync(_actorUserId, _ct)).PublicId == _id)
-                    return (null, ApplicationCommonFunctions.BadRequest(ApplicationConstants.ValidationMessages.CannotDeactivateSelf, _methodName));
-
-                (_functionReturn, _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.AdminUserSetStatus,
-                    new[] { P("@PublicId", _id), P("@Status", _status), P("@ActorUserId", _actorUserId) }, _methodName, null, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                AdminUserDto _updated = await GetRowAsync(_id, _ct);
-                await AuditAsync(_actorUserId, ApplicationEnumeration.AuditAction.StatusChange, _id,
-                    new { _existing.Status, _existing.IsLockedOut }, new { _updated.Status, _updated.IsLockedOut }, _ipAddress, _ct);
-                return (_updated, Ok(_methodName, _status == ApplicationDatabaseConstants.Status.Active ? "Admin user activated." : "Admin user deactivated."));
+                {
+                    _user = null;
+                    _functionReturn = ApplicationCommonFunctions.BadRequest(ApplicationConstants.ValidationMessages.SalesStatusInvalid, _methodName);
+                }
+                else
+                {
+                    (_existing, _failure) = await LoadTargetAsync(_id, _actorUserId, _methodName, _ct);
+                    if (_failure != null)
+                    {
+                        _user = null;
+                        _functionReturn = _failure;
+                    }
+                    else if (_status == ApplicationDatabaseConstants.Status.Inactive && (await GetActorAsync(_actorUserId, _ct)).PublicId == _id)
+                    {
+                        _user = null;
+                        _functionReturn = ApplicationCommonFunctions.BadRequest(ApplicationConstants.ValidationMessages.CannotDeactivateSelf, _methodName);
+                    }
+                    else
+                    {
+                        (_functionReturn, _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.AdminUserSetStatus,
+                            new[] { P("@PublicId", _id), P("@Status", _status), P("@ActorUserId", _actorUserId) }, _methodName, null, _ct);
+                        if (_functionReturn.Status == false)
+                        {
+                            _user = null;
+                        }
+                        else
+                        {
+                            _updated = await GetRowAsync(_id, _ct);
+                            await AuditAsync(_actorUserId, ApplicationEnumeration.AuditAction.StatusChange, _id,
+                                new { _existing.Status, _existing.IsLockedOut }, new { _updated.Status, _updated.IsLockedOut }, _ipAddress, _ct);
+                            _user = _updated;
+                            _functionReturn = Ok(_methodName, _status == ApplicationDatabaseConstants.Status.Active ? "Admin user activated." : "Admin user deactivated.");
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _user = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_user, _functionReturn);
         }
 
         public async Task<IFunctionReturn> ResetPasswordAsync(Guid _id, HttpSalesUserPasswordParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
@@ -316,78 +458,122 @@ namespace SageAdminApi.AppFunctions
             #region Local Variables
             string _methodName = "F:AdminUser:ResetPassword";
             IFunctionReturn _functionReturn;
+            IFunctionReturn _failure = null;
             #endregion
+
             try
             {
                 _functionReturn = ApplicationValidationFunctions.ValidateNewPassword(_params?.NewPassword, _params?.ConfirmPassword, _methodName);
-                if (!_functionReturn.Status) return _functionReturn;
-
-                (AdminUserDto _, IFunctionReturn _failure) = await LoadTargetAsync(_id, _actorUserId, _methodName, _ct);
-                if (_failure != null) return _failure;
-                if ((await GetActorAsync(_actorUserId, _ct)).PublicId == _id)
-                    return ApplicationCommonFunctions.BadRequest(ApplicationConstants.ValidationMessages.UseChangePasswordForSelf, _methodName);
-
-                (_functionReturn, _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.AdminUserAdminSetPassword, new[]
+                if (_functionReturn.Status == false)
                 {
-                    P("@PublicId", _id), P("@PasswordHash", SecurityHash.HashPassword(_params.NewPassword, _authSettings.PasswordHashIterations)), P("@ActorUserId", _actorUserId)
-                }, _methodName, ApplicationConstants.ValidationMessages.PasswordResetBySalesAdmin, _ct);
-                if (!_functionReturn.Status) return _functionReturn;
-
-                await AuditAsync(_actorUserId, ApplicationEnumeration.AuditAction.PasswordReset, _id, null, null, _ipAddress, _ct);
-                return _functionReturn;
+                }
+                else
+                {
+                    (AdminUserDto _, _failure) = await LoadTargetAsync(_id, _actorUserId, _methodName, _ct);
+                    if (_failure != null)
+                    {
+                        _functionReturn = _failure;
+                    }
+                    else if ((await GetActorAsync(_actorUserId, _ct)).PublicId == _id)
+                    {
+                        _functionReturn = ApplicationCommonFunctions.BadRequest(ApplicationConstants.ValidationMessages.UseChangePasswordForSelf, _methodName);
+                    }
+                    else
+                    {
+                        (_functionReturn, _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.AdminUserAdminSetPassword, new[]
+                        {
+                            P("@PublicId", _id), P("@PasswordHash", SecurityHash.HashPassword(_params.NewPassword, _authSettings.PasswordHashIterations)), P("@ActorUserId", _actorUserId)
+                        }, _methodName, ApplicationConstants.ValidationMessages.PasswordResetBySalesAdmin, _ct);
+                        if (_functionReturn.Status == false)
+                        {
+                        }
+                        else
+                        {
+                            await AuditAsync(_actorUserId, ApplicationEnumeration.AuditAction.PasswordReset, _id, null, null, _ipAddress, _ct);
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return ApplicationCommonFunctions.SystemError(_methodName);
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return _functionReturn;
         }
 
         public async Task<(ProfileDto profile, IFunctionReturn functionReturn)> GetProfileAsync(Guid _id, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:AdminUser:GetProfile";
+            ProfileDto _profile = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            AdminUserDto _user = null;
+            DateTime _passwordUpdated = default;
+            StringBuilder _sqlQuery = null;
+            DataTable _dataTable = null;
+            List<ProfileActivity> _activity = null;
+            #endregion
+
             try
             {
-                AdminUserDto _user = await GetRowAsync(_id, _ct);
-                if (_user == null) return (null, ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.AdminUserNotFound, _methodName));
-
-                DateTime _passwordUpdated = DateTime.SpecifyKind(await _databaseFunctions.ExecuteScalarAsync<DateTime>(
-                    " SELECT PasswordUpdatedAtUtc FROM dbo.AdminUsers WHERE PublicId = @id ", new[] { P("@id", _id) }, _ct), DateTimeKind.Utc);
-
-                // The last 10 changes this admin made (IX_AuditLogs_ActorUserId: ActorUserId, CreatedAtUtc DESC).
-                StringBuilder _sqlQuery = new StringBuilder();
-                _sqlQuery.Append(" SELECT TOP (10) a.Id, a.Action, a.EntityType, a.EntityId, a.CreatedAtUtc ");
-                _sqlQuery.Append(" FROM dbo.AuditLogs a ");
-                _sqlQuery.Append(" JOIN dbo.AdminUsers u ON u.Id = a.ActorUserId ");
-                _sqlQuery.Append(" WHERE u.PublicId = @id ");
-                _sqlQuery.Append(" ORDER BY a.CreatedAtUtc DESC, a.Id DESC ");
-
-                (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
-                    _sqlQuery.ToString(), new[] { P("@id", _id) }, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-                List<ProfileActivity> _activity = _dataTable.MapRows(_row => new ProfileActivity
+                _user = await GetRowAsync(_id, _ct);
+                if (_user == null)
                 {
-                    Id = _row.GetLong("Id"),
-                    Action = _row.GetText("Action"),
-                    EntityType = _row.GetText("EntityType"),
-                    EntityId = _row.GetText("EntityId"),
-                    CreatedAtUtc = _row.GetUtc("CreatedAtUtc")
-                });
-
-                return (new ProfileDto
+                    _profile = null;
+                    _functionReturn = ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.AdminUserNotFound, _methodName);
+                }
+                else
                 {
-                    Id = _user.Id, FirstName = _user.FirstName, LastName = _user.LastName, Username = _user.Username, Email = _user.Email,
-                    MobileNumber = _user.MobileNumber, Status = _user.Status, IsSuperAdmin = _user.IsSuperAdmin, GroupId = _user.GroupId,
-                    GroupName = _user.GroupName, GroupIsActive = _user.GroupIsActive, MustChangePassword = _user.MustChangePassword,
-                    IsLockedOut = _user.IsLockedOut, LastLoginAtUtc = _user.LastLoginAtUtc, CreatedAtUtc = _user.CreatedAtUtc,
-                    PasswordUpdatedAtUtc = _passwordUpdated, RecentActivity = _activity
-                }, new FunctionReturn { MethodName = _methodName });
+                    _passwordUpdated = DateTime.SpecifyKind(await _databaseFunctions.ExecuteScalarAsync<DateTime>(
+                        " SELECT PasswordUpdatedAtUtc FROM dbo.AdminUsers WHERE PublicId = @id ", new[] { P("@id", _id) }, _ct), DateTimeKind.Utc);
+
+                    // The last 10 changes this admin made (IX_AuditLogs_ActorUserId: ActorUserId, CreatedAtUtc DESC).
+                    _sqlQuery = new StringBuilder();
+                    _sqlQuery.Append(" SELECT TOP (10) a.Id, a.Action, a.EntityType, a.EntityId, a.CreatedAtUtc ");
+                    _sqlQuery.Append(" FROM dbo.AuditLogs a ");
+                    _sqlQuery.Append(" JOIN dbo.AdminUsers u ON u.Id = a.ActorUserId ");
+                    _sqlQuery.Append(" WHERE u.PublicId = @id ");
+                    _sqlQuery.Append(" ORDER BY a.CreatedAtUtc DESC, a.Id DESC ");
+
+                    (_functionReturn, _dataTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
+                        _sqlQuery.ToString(), new[] { P("@id", _id) }, _methodName, _ct);
+                    if (_functionReturn.Status == false)
+                    {
+                        _profile = null;
+                    }
+                    else
+                    {
+                        _activity = _dataTable.MapRows(_row => new ProfileActivity
+                        {
+                            Id = _row.GetLong("Id"),
+                            Action = _row.GetText("Action"),
+                            EntityType = _row.GetText("EntityType"),
+                            EntityId = _row.GetText("EntityId"),
+                            CreatedAtUtc = _row.GetUtc("CreatedAtUtc")
+                        });
+
+                        _profile = new ProfileDto
+                        {
+                            Id = _user.Id, FirstName = _user.FirstName, LastName = _user.LastName, Username = _user.Username, Email = _user.Email,
+                            MobileNumber = _user.MobileNumber, Status = _user.Status, IsSuperAdmin = _user.IsSuperAdmin, GroupId = _user.GroupId,
+                            GroupName = _user.GroupName, GroupIsActive = _user.GroupIsActive, MustChangePassword = _user.MustChangePassword,
+                            IsLockedOut = _user.IsLockedOut, LastLoginAtUtc = _user.LastLoginAtUtc, CreatedAtUtc = _user.CreatedAtUtc,
+                            PasswordUpdatedAtUtc = _passwordUpdated, RecentActivity = _activity
+                        };
+                        _functionReturn = new FunctionReturn { MethodName = _methodName };
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _profile = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_profile, _functionReturn);
         }
 
         /// <summary>The signed-in admin changes their own name and mobile number (email, group and status stay as they are).</summary>
@@ -396,33 +582,64 @@ namespace SageAdminApi.AppFunctions
             #region Local Variables
             string _methodName = "F:AdminUser:UpdateProfile";
             IFunctionReturn _functionReturn;
+            ProfileDto _profile = null;
+            AdminUserDto _existing = null;
+            AdminUserDto _updated = null;
+            IFunctionReturn _read = null;
             #endregion
+
             try
             {
-                AdminUserDto _existing = await GetRowAsync(_id, _ct);
-                if (_existing == null) return (null, ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.AdminUserNotFound, _methodName));
-
-                _functionReturn = ApplicationValidationFunctions.ValidateAdminUser(_params?.FirstName, _params?.LastName, null, false, _existing.Email,
-                    _params?.MobileNumber?.Trim(), _methodName);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                (_functionReturn, _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.AdminUserUpdateProfile, new[]
+                _existing = await GetRowAsync(_id, _ct);
+                if (_existing == null)
                 {
-                    P("@PublicId", _id), P("@FirstName", Clean(_params.FirstName)), P("@LastName", Clean(_params.LastName)), P("@MobileNumber", Clean(_params.MobileNumber))
-                }, _methodName, null, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                AdminUserDto _updated = await GetRowAsync(_id, _ct);
-                await AuditAsync(_actorUserId, ApplicationEnumeration.AuditAction.UpdateProfile, _id, Snapshot(_existing), Snapshot(_updated), _ipAddress, _ct);
-                (ProfileDto _profile, IFunctionReturn _read) = await GetProfileAsync(_id, _ct);
-                if (!_read.Status) return (null, _read);
-                return (_profile, Ok(_methodName, "Your profile has been saved."));
+                    _profile = null;
+                    _functionReturn = ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.AdminUserNotFound, _methodName);
+                }
+                else
+                {
+                    _functionReturn = ApplicationValidationFunctions.ValidateAdminUser(_params?.FirstName, _params?.LastName, null, false, _existing.Email,
+                        _params?.MobileNumber?.Trim(), _methodName);
+                    if (_functionReturn.Status == false)
+                    {
+                        _profile = null;
+                    }
+                    else
+                    {
+                        (_functionReturn, _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.AdminUserUpdateProfile, new[]
+                        {
+                            P("@PublicId", _id), P("@FirstName", Clean(_params.FirstName)), P("@LastName", Clean(_params.LastName)), P("@MobileNumber", Clean(_params.MobileNumber))
+                        }, _methodName, null, _ct);
+                        if (_functionReturn.Status == false)
+                        {
+                            _profile = null;
+                        }
+                        else
+                        {
+                            _updated = await GetRowAsync(_id, _ct);
+                            await AuditAsync(_actorUserId, ApplicationEnumeration.AuditAction.UpdateProfile, _id, Snapshot(_existing), Snapshot(_updated), _ipAddress, _ct);
+                            (_profile, _read) = await GetProfileAsync(_id, _ct);
+                            if (_read.Status == false)
+                            {
+                                _profile = null;
+                                _functionReturn = _read;
+                            }
+                            else
+                            {
+                                _functionReturn = Ok(_methodName, "Your profile has been saved.");
+                            }
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _profile = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_profile, _functionReturn);
         }
     }
 }

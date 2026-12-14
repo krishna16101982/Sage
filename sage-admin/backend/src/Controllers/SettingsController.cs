@@ -29,13 +29,59 @@ namespace SageAdminApi.Controllers
 
         [HttpGet]
         [RequirePermission(PermissionConstants.SettingView)]
-        public Task<IActionResult> GetSettings(CancellationToken _ct)
-            => RunAsync<List<SettingDto>>("C:Settings:GetSettings", () => _settingFunctions.GetSettingsAsync(_ct));
+        public async Task<IActionResult> GetSettings(CancellationToken _ct)
+        {
+            //*************************************************************
+            // Required Permission: Setting.View
+            //*************************************************************
+            string _methodName = "C:Settings:GetSettings";
+            try
+            {
+                (List<SettingDto> _result, IFunctionReturn _functionReturn) = await _settingFunctions.GetSettingsAsync(_ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
+        }
 
         /// <summary>Change one value; it is checked against the setting's type and limits.</summary>
         [HttpPut("{key}")]
         [RequirePermission(PermissionConstants.SettingEdit)]
-        public Task<IActionResult> UpdateSetting(string key, [FromBody] HttpSettingPutParams _params, CancellationToken _ct)
-            => RunAsync<SettingDto>("C:Settings:UpdateSetting", async () => await _settingFunctions.UpdateSettingAsync(key, _params, await ActorIdAsync(_ct), ApplicationCommonFunctions.GetClientIp(HttpContext), _ct));
+        public async Task<IActionResult> UpdateSetting(string key, [FromBody] HttpSettingPutParams _params, CancellationToken _ct)
+        {
+            //*************************************************************
+            // Required Permission: Setting.Edit
+            //*************************************************************
+            string _methodName = "C:Settings:UpdateSetting";
+            try
+            {
+                (SettingDto _result, IFunctionReturn _functionReturn) = await _settingFunctions.UpdateSettingAsync(key, _params, await ActorIdAsync(_ct), ApplicationCommonFunctions.GetClientIp(HttpContext), _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
+        }
     }
 }

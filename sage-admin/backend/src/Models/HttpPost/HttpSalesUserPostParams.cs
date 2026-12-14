@@ -1,8 +1,9 @@
 using System;
+using SageAdminApi.Models.Interfaces;
 
 namespace SageAdminApi.Models.HttpPost
 {
-    public class HttpSalesUserPostParams
+    public class HttpSalesUserPostParams : IHttpSalesUserPostParams
     {
         public string FirstName { get; set; } = string.Empty;
         public string LastName { get; set; } = string.Empty;
@@ -16,28 +17,6 @@ namespace SageAdminApi.Models.HttpPost
         public Guid? ManagerId { get; set; }
         /// <summary>Temporary password; the user must change it at first sign-in.</summary>
         public string Password { get; set; } = string.Empty;
-        public string ConfirmPassword { get; set; } = string.Empty;
-    }
-
-    public class HttpSalesUserPutParams
-    {
-        public string FirstName { get; set; } = string.Empty;
-        public string LastName { get; set; } = string.Empty;
-        public string Email { get; set; } = string.Empty;
-        public string MobileNumber { get; set; }
-        public string Role { get; set; } = "SalesPerson";
-        public Guid? ManagerId { get; set; }
-    }
-
-    public class HttpSalesUserStatusParams
-    {
-        /// <summary>Active or Inactive.</summary>
-        public string Status { get; set; } = string.Empty;
-    }
-
-    public class HttpSalesUserPasswordParams
-    {
-        public string NewPassword { get; set; } = string.Empty;
         public string ConfirmPassword { get; set; } = string.Empty;
     }
 }

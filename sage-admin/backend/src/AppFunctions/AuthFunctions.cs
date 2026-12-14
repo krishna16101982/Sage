@@ -232,182 +232,254 @@ namespace SageAdminApi.AppFunctions
         {
             #region Local Variables
             string _methodName = "F:Auth:Login";
+            AuthResult _authResult = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            string _identifier = null;
+            string _password = null;
+            DateTime _now = default;
+            AdminUser _user = null;
+            bool _rehash = false;
+            string _rawRefresh = null;
+            DateTime _refreshExpires = default;
             #endregion
+
             try
             {
-                string _identifier = (_params?.Username ?? string.Empty).Trim();
-                string _password = _params?.Password ?? string.Empty;
+                _identifier = (_params?.Username ?? string.Empty).Trim();
+                _password = _params?.Password ?? string.Empty;
                 if (_identifier.Length == 0 || _password.Length == 0)
                 {
-                    return (null, FunctionReturn.Fail(Constants.ReturnMessageTypes.ValidationError, "Username and password are required.", Constants.HttpStatusCodes.BadRequest, _methodName));
+                    _authResult = null;
+                    _functionReturn = FunctionReturn.Fail(Constants.ReturnMessageTypes.ValidationError, "Username and password are required.", Constants.HttpStatusCodes.BadRequest, _methodName);
                 }
-
-                DateTime _now = DateTime.UtcNow;
-                AdminUser _user = await GetUserByLoginAsync(_identifier, _ct);
-
-                if (_user == null)
+                else
                 {
-                    SecurityHash.VerifyHashedPassword(DummyHash(), _password); // equalize timing
-                    await RecordLoginAsync(null, _identifier, false, "UnknownUser", _ipAddress, _userAgent, _ct);
-                    return (null, Unauthorized(ApplicationConstants.Auth.InvalidCredentials, _methodName));
-                }
+                    _now = DateTime.UtcNow;
+                    _user = await GetUserByLoginAsync(_identifier, _ct);
 
-                if (_user.Status != ApplicationDatabaseConstants.Status.Active)
-                {
-                    SecurityHash.VerifyHashedPassword(DummyHash(), _password);
-                    await RecordLoginAsync(_user.Id, _identifier, false, _user.Status, _ipAddress, _userAgent, _ct);
-                    return (null, Unauthorized(ApplicationConstants.Auth.InvalidCredentials, _methodName));
-                }
-
-                if (_user.LockoutEndUtc.HasValue && _user.LockoutEndUtc.Value > _now)
-                {
-                    // The password is not checked while locked, so a lock cannot be used to keep guessing.
-                    await RecordLoginAsync(_user.Id, _identifier, false, "Locked", _ipAddress, _userAgent, _ct);
-                    return (null, FunctionReturn.Fail(Constants.ReturnMessageTypes.AppError, ApplicationConstants.Auth.AccountLocked, Constants.HttpStatusCodes.TooManyRequests, _methodName));
-                }
-
-                if (!SecurityHash.VerifyHashedPassword(_user.PasswordHash, _password))
-                {
-                    // Count the failure; at the limit the procedure starts the lockout and resets the counter.
-                    EnsureOk(await _databaseFunctions.ExecuteProcedureWriteAsync(SP.AdminUserRecordFailedLogin, new[]
+                    if (_user == null)
                     {
-                        P("@UserId", _user.Id), P("@MaxFailedAttempts", _authSettings.MaxFailedLoginAttempts), Dt("@LockoutEndUtc", _now.AddMinutes(_authSettings.LockoutMinutes))
-                    }, _methodName, null, _ct));
-                    await RecordLoginAsync(_user.Id, _identifier, false, "BadPassword", _ipAddress, _userAgent, _ct);
-                    return (null, Unauthorized(ApplicationConstants.Auth.InvalidCredentials, _methodName));
+                        SecurityHash.VerifyHashedPassword(DummyHash(), _password); // equalize timing
+                        await RecordLoginAsync(null, _identifier, false, "UnknownUser", _ipAddress, _userAgent, _ct);
+                        _authResult = null;
+                        _functionReturn = Unauthorized(ApplicationConstants.Auth.InvalidCredentials, _methodName);
+                    }
+                    else if (_user.Status != ApplicationDatabaseConstants.Status.Active)
+                    {
+                        SecurityHash.VerifyHashedPassword(DummyHash(), _password);
+                        await RecordLoginAsync(_user.Id, _identifier, false, _user.Status, _ipAddress, _userAgent, _ct);
+                        _authResult = null;
+                        _functionReturn = Unauthorized(ApplicationConstants.Auth.InvalidCredentials, _methodName);
+                    }
+                    else if (_user.LockoutEndUtc.HasValue && _user.LockoutEndUtc.Value > _now)
+                    {
+                        // The password is not checked while locked, so a lock cannot be used to keep guessing.
+                        await RecordLoginAsync(_user.Id, _identifier, false, "Locked", _ipAddress, _userAgent, _ct);
+                        _authResult = null;
+                        _functionReturn = FunctionReturn.Fail(Constants.ReturnMessageTypes.AppError, ApplicationConstants.Auth.AccountLocked, Constants.HttpStatusCodes.TooManyRequests, _methodName);
+                    }
+                    else if (!SecurityHash.VerifyHashedPassword(_user.PasswordHash, _password))
+                    {
+                        // Count the failure; at the limit the procedure starts the lockout and resets the counter.
+                        EnsureOk(await _databaseFunctions.ExecuteProcedureWriteAsync(SP.AdminUserRecordFailedLogin, new[]
+                        {
+                            P("@UserId", _user.Id), P("@MaxFailedAttempts", _authSettings.MaxFailedLoginAttempts), Dt("@LockoutEndUtc", _now.AddMinutes(_authSettings.LockoutMinutes))
+                        }, _methodName, null, _ct));
+                        await RecordLoginAsync(_user.Id, _identifier, false, "BadPassword", _ipAddress, _userAgent, _ct);
+                        _authResult = null;
+                        _functionReturn = Unauthorized(ApplicationConstants.Auth.InvalidCredentials, _methodName);
+                    }
+                    else
+                    {
+                        // success: reset counters, upgrade the hash if the policy has been raised
+                        _rehash = SecurityHash.NeedsRehash(_user.PasswordHash, _authSettings.PasswordHashIterations);
+                        EnsureOk(await _databaseFunctions.ExecuteProcedureWriteAsync(SP.AdminUserRecordSuccessfulLogin, new[]
+                        {
+                            P("@UserId", _user.Id), Dt("@NowUtc", _now), P("@NewPasswordHash", _rehash ? SecurityHash.HashPassword(_password, _authSettings.PasswordHashIterations) : null)
+                        }, _methodName, null, _ct));
+
+                        (_rawRefresh, _refreshExpires) = await CreateRefreshTokenAsync(_user.Id, Guid.NewGuid(), _ipAddress, _userAgent, _ct);
+                        await RecordLoginAsync(_user.Id, _identifier, true, null, _ipAddress, _userAgent, _ct);
+                        await _auditFunctions.LogAsync(_user.Id, ApplicationEnumeration.AuditAction.Login.ToString(), ApplicationEnumeration.ObjectType.AdminUser.ToString(), _user.PublicId.ToString(), null, null, _ipAddress, _ct);
+
+                        _authResult = await BuildAuthResultAsync(_user, _rawRefresh, _refreshExpires, _ct);
+                        _functionReturn = new FunctionReturn { MethodName = _methodName };
+                    }
                 }
-
-                // success: reset counters, upgrade the hash if the policy has been raised
-                bool _rehash = SecurityHash.NeedsRehash(_user.PasswordHash, _authSettings.PasswordHashIterations);
-                EnsureOk(await _databaseFunctions.ExecuteProcedureWriteAsync(SP.AdminUserRecordSuccessfulLogin, new[]
-                {
-                    P("@UserId", _user.Id), Dt("@NowUtc", _now), P("@NewPasswordHash", _rehash ? SecurityHash.HashPassword(_password, _authSettings.PasswordHashIterations) : null)
-                }, _methodName, null, _ct));
-
-                (string _rawRefresh, DateTime _refreshExpires) = await CreateRefreshTokenAsync(_user.Id, Guid.NewGuid(), _ipAddress, _userAgent, _ct);
-                await RecordLoginAsync(_user.Id, _identifier, true, null, _ipAddress, _userAgent, _ct);
-                await _auditFunctions.LogAsync(_user.Id, ApplicationEnumeration.AuditAction.Login.ToString(), ApplicationEnumeration.ObjectType.AdminUser.ToString(), _user.PublicId.ToString(), null, null, _ipAddress, _ct);
-
-                return (await BuildAuthResultAsync(_user, _rawRefresh, _refreshExpires, _ct), new FunctionReturn { MethodName = _methodName });
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _authResult = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_authResult, _functionReturn);
         }
 
         public async Task<(AuthResult authResult, IFunctionReturn functionReturn)> RefreshAsync(string _rawRefreshToken, string _ipAddress, string _userAgent, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Auth:Refresh";
+            AuthResult _authResult = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            IFunctionReturn _tokenRead = null;
+            DataTable _tokenTable = null;
+            DataRow _tokenRow = null;
+            (long Id, long UserId, Guid FamilyId, DateTime Expires, bool Revoked) _token = default;
+            AdminUser _user = null;
+            string _newRaw = null;
+            DateTime _newExpires = default;
+            bool _isDone = false;
+            #endregion
+
             try
             {
                 if (string.IsNullOrWhiteSpace(_rawRefreshToken))
                 {
-                    return (null, Unauthorized(ApplicationConstants.Auth.InvalidRefreshToken, _methodName));
+                    _authResult = null;
+                    _functionReturn = Unauthorized(ApplicationConstants.Auth.InvalidRefreshToken, _methodName);
                 }
+                else
+                {
+                    (_tokenRead, _tokenTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
+                        " SELECT Id, UserId, FamilyId, ExpiresAtUtc, RevokedAtUtc FROM dbo.RefreshTokens WHERE TokenHash = @h ",
+                        new[] { P("@h", TokenGenerator.Hash(_rawRefreshToken)) }, _methodName, _ct);
+                    EnsureRead(_tokenRead);
+                    _tokenRow = _tokenTable.FirstRow();
+                    _token = _tokenRow == null
+                        ? (Id: 0L, UserId: 0L, FamilyId: Guid.Empty, Expires: DateTime.MinValue, Revoked: false)
+                        : (Id: _tokenRow.GetLong("Id"), UserId: _tokenRow.GetLong("UserId"), FamilyId: _tokenRow.GetGuid("FamilyId"),
+                           Expires: _tokenRow.GetUtc("ExpiresAtUtc"), Revoked: _tokenRow.GetNullableUtc("RevokedAtUtc").HasValue);
 
-                (IFunctionReturn _tokenRead, DataTable _tokenTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
-                    " SELECT Id, UserId, FamilyId, ExpiresAtUtc, RevokedAtUtc FROM dbo.RefreshTokens WHERE TokenHash = @h ",
-                    new[] { P("@h", TokenGenerator.Hash(_rawRefreshToken)) }, _methodName, _ct);
-                EnsureRead(_tokenRead);
-                DataRow _tokenRow = _tokenTable.FirstRow();
-                var _token = _tokenRow == null
-                    ? (Id: 0L, UserId: 0L, FamilyId: Guid.Empty, Expires: DateTime.MinValue, Revoked: false)
-                    : (Id: _tokenRow.GetLong("Id"), UserId: _tokenRow.GetLong("UserId"), FamilyId: _tokenRow.GetGuid("FamilyId"),
-                       Expires: _tokenRow.GetUtc("ExpiresAtUtc"), Revoked: _tokenRow.GetNullableUtc("RevokedAtUtc").HasValue);
-
-                if (_token.Id == 0)
-                {
-                    return (null, Unauthorized(ApplicationConstants.Auth.InvalidRefreshToken, _methodName));
-                }
-                if (_token.Revoked)
-                {
-                    // A rotated/revoked token is being replayed: assume theft and kill the whole family.
-                    await RevokeFamilyAsync(_token.FamilyId, "reuse_detected", _ct);
-                    _loggerFunctions.Warning(_methodName, $"Refresh token reuse detected for user id {_token.UserId}; family revoked.");
-                    return (null, Unauthorized(ApplicationConstants.Auth.InvalidRefreshToken, _methodName));
-                }
-                if (_token.Expires <= DateTime.UtcNow)
-                {
-                    return (null, Unauthorized(ApplicationConstants.Auth.InvalidRefreshToken, _methodName));
-                }
-
-                AdminUser _user = await GetUserByIdAsync(_token.UserId, _ct);
-                if (_user == null || _user.Status != ApplicationDatabaseConstants.Status.Active)
-                {
-                    await RevokeFamilyAsync(_token.FamilyId, "user_inactive", _ct);
-                    return (null, Unauthorized(ApplicationConstants.Auth.InvalidRefreshToken, _methodName));
-                }
-
-                // Rotate: new token in the same family; the old one can be used exactly once.
-                string _newRaw = TokenGenerator.CreateSecureToken();
-                DateTime _newExpires = DateTime.UtcNow.AddDays(_jwtIssuerOptions.RefreshTokenDays);
-                try
-                {
-                    await _databaseFunctions.ExecuteProcedureScalarAsync<long>(SP.RefreshTokenRotate, new[]
+                    if (_token.Id == 0)
                     {
-                        P("@OldTokenId", _token.Id), P("@UserId", _user.Id), P("@TokenHash", TokenGenerator.Hash(_newRaw)), P("@FamilyId", _token.FamilyId),
-                        Dt("@ExpiresAtUtc", _newExpires), Dt("@NowUtc", DateTime.UtcNow), P("@CreatedByIp", Truncate(_ipAddress, 45)), P("@UserAgent", Truncate(_userAgent, 500))
-                    }, _ct);
-                }
-                catch (DatabaseException ex) when (ex.SqlErrorNumber == SqlErrorTokenAlreadyUsed)
-                {
-                    // Lost a race with a concurrent refresh using the same token.
-                    return (null, Unauthorized(ApplicationConstants.Auth.InvalidRefreshToken, _methodName));
-                }
+                        _authResult = null;
+                        _functionReturn = Unauthorized(ApplicationConstants.Auth.InvalidRefreshToken, _methodName);
+                    }
+                    else if (_token.Revoked)
+                    {
+                        // A rotated/revoked token is being replayed: assume theft and kill the whole family.
+                        await RevokeFamilyAsync(_token.FamilyId, "reuse_detected", _ct);
+                        _loggerFunctions.Warning(_methodName, $"Refresh token reuse detected for user id {_token.UserId}; family revoked.");
+                        _authResult = null;
+                        _functionReturn = Unauthorized(ApplicationConstants.Auth.InvalidRefreshToken, _methodName);
+                    }
+                    else if (_token.Expires <= DateTime.UtcNow)
+                    {
+                        _authResult = null;
+                        _functionReturn = Unauthorized(ApplicationConstants.Auth.InvalidRefreshToken, _methodName);
+                    }
+                    else
+                    {
+                        _user = await GetUserByIdAsync(_token.UserId, _ct);
+                        if (_user == null || _user.Status != ApplicationDatabaseConstants.Status.Active)
+                        {
+                            await RevokeFamilyAsync(_token.FamilyId, "user_inactive", _ct);
+                            _authResult = null;
+                            _functionReturn = Unauthorized(ApplicationConstants.Auth.InvalidRefreshToken, _methodName);
+                        }
+                        else
+                        {
+                            // Rotate: new token in the same family; the old one can be used exactly once.
+                            _newRaw = TokenGenerator.CreateSecureToken();
+                            _newExpires = DateTime.UtcNow.AddDays(_jwtIssuerOptions.RefreshTokenDays);
+                            try
+                            {
+                                await _databaseFunctions.ExecuteProcedureScalarAsync<long>(SP.RefreshTokenRotate, new[]
+                                {
+                                    P("@OldTokenId", _token.Id), P("@UserId", _user.Id), P("@TokenHash", TokenGenerator.Hash(_newRaw)), P("@FamilyId", _token.FamilyId),
+                                    Dt("@ExpiresAtUtc", _newExpires), Dt("@NowUtc", DateTime.UtcNow), P("@CreatedByIp", Truncate(_ipAddress, 45)), P("@UserAgent", Truncate(_userAgent, 500))
+                                }, _ct);
+                            }
+                            catch (DatabaseException ex) when (ex.SqlErrorNumber == SqlErrorTokenAlreadyUsed)
+                            {
+                                // Lost a race with a concurrent refresh using the same token.
+                                _authResult = null;
+                                _functionReturn = Unauthorized(ApplicationConstants.Auth.InvalidRefreshToken, _methodName);
+                                _isDone = true;
+                            }
 
-                return (await BuildAuthResultAsync(_user, _newRaw, _newExpires, _ct), new FunctionReturn { MethodName = _methodName });
+                            if (_isDone == false)
+                            {
+                                _authResult = await BuildAuthResultAsync(_user, _newRaw, _newExpires, _ct);
+                                _functionReturn = new FunctionReturn { MethodName = _methodName };
+                            }
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _authResult = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_authResult, _functionReturn);
         }
 
         public async Task<IFunctionReturn> LogoutAsync(string _rawRefreshToken, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Auth:Logout";
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            IFunctionReturn _tokenRead = null;
+            DataTable _tokenTable = null;
+            DataRow _tokenRow = null;
+            (long UserId, Guid FamilyId) _token = default;
+            #endregion
+
             try
             {
                 if (!string.IsNullOrWhiteSpace(_rawRefreshToken))
                 {
-                    (IFunctionReturn _tokenRead, DataTable _tokenTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
+                    (_tokenRead, _tokenTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
                         " SELECT UserId, FamilyId FROM dbo.RefreshTokens WHERE TokenHash = @h ",
                         new[] { P("@h", TokenGenerator.Hash(_rawRefreshToken)) }, _methodName, _ct);
                     EnsureRead(_tokenRead);
-                    DataRow _tokenRow = _tokenTable.FirstRow();
-                    var _token = _tokenRow == null ? (UserId: 0L, FamilyId: Guid.Empty) : (UserId: _tokenRow.GetLong("UserId"), FamilyId: _tokenRow.GetGuid("FamilyId"));
+                    _tokenRow = _tokenTable.FirstRow();
+                    _token = _tokenRow == null ? (UserId: 0L, FamilyId: Guid.Empty) : (UserId: _tokenRow.GetLong("UserId"), FamilyId: _tokenRow.GetGuid("FamilyId"));
                     if (_token.UserId != 0)
                     {
                         await RevokeFamilyAsync(_token.FamilyId, "logout", _ct);
                         await _auditFunctions.LogAsync(_token.UserId, ApplicationEnumeration.AuditAction.Logout.ToString(), ApplicationEnumeration.ObjectType.AdminUser.ToString(), null, null, null, _ipAddress, _ct);
                     }
                 }
-                return CommonFunctions.AppSuccess(ApplicationConstants.Auth.LoggedOut, _methodName);
+                _functionReturn = CommonFunctions.AppSuccess(ApplicationConstants.Auth.LoggedOut, _methodName);
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return ApplicationCommonFunctions.SystemError(_methodName);
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return _functionReturn;
         }
 
         public async Task<IFunctionReturn> ForgotPasswordAsync(string _email, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Auth:ForgotPassword";
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            string _normalized = null;
+            AdminUser _user = null;
+            string _raw = null;
+            DateTime _now = default;
+            DateTime _expires = default;
+            #endregion
+
             try
             {
-                string _normalized = (_email ?? string.Empty).Trim();
+                _normalized = (_email ?? string.Empty).Trim();
                 if (ValidationFunctions.IsValidEmail(_normalized))
                 {
-                    AdminUser _user = await GetUserByEmailAsync(_normalized, _ct);
+                    _user = await GetUserByEmailAsync(_normalized, _ct);
                     if (_user != null && _user.Status == ApplicationDatabaseConstants.Status.Active)
                     {
-                        string _raw = TokenGenerator.CreateSecureToken();
-                        DateTime _now = DateTime.UtcNow;
-                        DateTime _expires = _now.AddMinutes(_authSettings.PasswordResetMinutes);
+                        _raw = TokenGenerator.CreateSecureToken();
+                        _now = DateTime.UtcNow;
+                        _expires = _now.AddMinutes(_authSettings.PasswordResetMinutes);
                         // Invalidates the user's older reset tokens and inserts the new one in one transaction.
                         EnsureOk(await _databaseFunctions.ExecuteProcedureWriteAsync(SP.PasswordResetTokenCreate,
                             new[] { P("@UserId", _user.Id), P("@TokenHash", TokenGenerator.Hash(_raw)), Dt("@ExpiresAtUtc", _expires), Dt("@NowUtc", _now), P("@RequestedIp", Truncate(_ipAddress, 45)) }, _methodName, null, _ct));
@@ -416,97 +488,143 @@ namespace SageAdminApi.AppFunctions
                     }
                 }
                 // Same answer whether or not the account exists (no account enumeration).
-                return CommonFunctions.AppSuccess(ApplicationConstants.Auth.ForgotPasswordGeneric, _methodName);
+                _functionReturn = CommonFunctions.AppSuccess(ApplicationConstants.Auth.ForgotPasswordGeneric, _methodName);
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return ApplicationCommonFunctions.SystemError(_methodName);
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return _functionReturn;
         }
 
         public async Task<IFunctionReturn> ResetPasswordAsync(HttpResetPasswordPostParams _params, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Auth:ResetPassword";
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            IFunctionReturn _validation = null;
+            long _userId = 0;
+            #endregion
+
             try
             {
-                IFunctionReturn _validation = ApplicationValidationFunctions.ValidateNewPassword(_params?.NewPassword, _params?.ConfirmPassword, _methodName);
-                if (!_validation.Status) return _validation;
-                if (string.IsNullOrWhiteSpace(_params.Token))
+                _validation = ApplicationValidationFunctions.ValidateNewPassword(_params?.NewPassword, _params?.ConfirmPassword, _methodName);
+                if (_validation.Status == false)
                 {
-                    return CommonFunctions.AppError(ApplicationConstants.Auth.InvalidResetToken, _methodName);
+                    _functionReturn = _validation;
                 }
-
-                long _userId = await _databaseFunctions.ExecuteScalarAsync<long>(
-                    @"SELECT t.UserId FROM dbo.PasswordResetTokens t JOIN dbo.AdminUsers u ON u.Id = t.UserId
+                else if (string.IsNullOrWhiteSpace(_params.Token))
+                {
+                    _functionReturn = CommonFunctions.AppError(ApplicationConstants.Auth.InvalidResetToken, _methodName);
+                }
+                else
+                {
+                    _userId = await _databaseFunctions.ExecuteScalarAsync<long>(
+                        @"SELECT t.UserId FROM dbo.PasswordResetTokens t JOIN dbo.AdminUsers u ON u.Id = t.UserId
 WHERE t.TokenHash = @h AND t.UsedAtUtc IS NULL AND t.ExpiresAtUtc > @now AND u.IsDeleted = 0 AND u.Status = 'Active'",
-                    new[] { P("@h", TokenGenerator.Hash(_params.Token)), Dt("@now", DateTime.UtcNow) }, _ct);
-                if (_userId == 0)
-                {
-                    return CommonFunctions.AppError(ApplicationConstants.Auth.InvalidResetToken, _methodName);
+                        new[] { P("@h", TokenGenerator.Hash(_params.Token)), Dt("@now", DateTime.UtcNow) }, _ct);
+                    if (_userId == 0)
+                    {
+                        _functionReturn = CommonFunctions.AppError(ApplicationConstants.Auth.InvalidResetToken, _methodName);
+                    }
+                    else
+                    {
+                        await SetPasswordAsync(_userId, SecurityHash.HashPassword(_params.NewPassword, _authSettings.PasswordHashIterations), "password_reset", _ct);
+                        await _auditFunctions.LogAsync(_userId, ApplicationEnumeration.AuditAction.PasswordReset.ToString(), ApplicationEnumeration.ObjectType.AdminUser.ToString(), null, null, null, _ipAddress, _ct);
+                        _functionReturn = CommonFunctions.AppSuccess(ApplicationConstants.Auth.PasswordResetDone, _methodName);
+                    }
                 }
-
-                await SetPasswordAsync(_userId, SecurityHash.HashPassword(_params.NewPassword, _authSettings.PasswordHashIterations), "password_reset", _ct);
-                await _auditFunctions.LogAsync(_userId, ApplicationEnumeration.AuditAction.PasswordReset.ToString(), ApplicationEnumeration.ObjectType.AdminUser.ToString(), null, null, null, _ipAddress, _ct);
-                return CommonFunctions.AppSuccess(ApplicationConstants.Auth.PasswordResetDone, _methodName);
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return ApplicationCommonFunctions.SystemError(_methodName);
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return _functionReturn;
         }
 
         public async Task<IFunctionReturn> ChangePasswordAsync(Guid _userPublicId, HttpChangePasswordPostParams _params, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Auth:ChangePassword";
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            IFunctionReturn _validation = null;
+            AdminUser _user = null;
+            #endregion
+
             try
             {
-                IFunctionReturn _validation = ApplicationValidationFunctions.ValidateNewPassword(_params?.NewPassword, _params?.ConfirmPassword, _methodName);
-                if (!_validation.Status) return _validation;
-
-                AdminUser _user = await GetUserByPublicIdAsync(_userPublicId, _ct);
-                if (_user == null || _user.Status != ApplicationDatabaseConstants.Status.Active)
+                _validation = ApplicationValidationFunctions.ValidateNewPassword(_params?.NewPassword, _params?.ConfirmPassword, _methodName);
+                if (_validation.Status == false)
                 {
-                    return Unauthorized(Constants.TokenMessages.UnAuthorizedAccess, _methodName);
+                    _functionReturn = _validation;
                 }
-                if (!SecurityHash.VerifyHashedPassword(_user.PasswordHash, _params.CurrentPassword ?? string.Empty))
+                else
                 {
-                    return CommonFunctions.AppError(ApplicationConstants.Auth.CurrentPasswordIncorrect, _methodName);
+                    _user = await GetUserByPublicIdAsync(_userPublicId, _ct);
+                    if (_user == null || _user.Status != ApplicationDatabaseConstants.Status.Active)
+                    {
+                        _functionReturn = Unauthorized(Constants.TokenMessages.UnAuthorizedAccess, _methodName);
+                    }
+                    else if (!SecurityHash.VerifyHashedPassword(_user.PasswordHash, _params.CurrentPassword ?? string.Empty))
+                    {
+                        _functionReturn = CommonFunctions.AppError(ApplicationConstants.Auth.CurrentPasswordIncorrect, _methodName);
+                    }
+                    else if (_params.CurrentPassword == _params.NewPassword)
+                    {
+                        _functionReturn = CommonFunctions.AppError(ApplicationConstants.Auth.NewPasswordSameAsCurrent, _methodName);
+                    }
+                    else
+                    {
+                        await SetPasswordAsync(_user.Id, SecurityHash.HashPassword(_params.NewPassword, _authSettings.PasswordHashIterations), "password_changed", _ct);
+                        await _auditFunctions.LogAsync(_user.Id, ApplicationEnumeration.AuditAction.PasswordChange.ToString(), ApplicationEnumeration.ObjectType.AdminUser.ToString(), _user.PublicId.ToString(), null, null, _ipAddress, _ct);
+                        _functionReturn = CommonFunctions.AppSuccess(ApplicationConstants.Auth.PasswordChanged, _methodName);
+                    }
                 }
-                if (_params.CurrentPassword == _params.NewPassword)
-                {
-                    return CommonFunctions.AppError(ApplicationConstants.Auth.NewPasswordSameAsCurrent, _methodName);
-                }
-
-                await SetPasswordAsync(_user.Id, SecurityHash.HashPassword(_params.NewPassword, _authSettings.PasswordHashIterations), "password_changed", _ct);
-                await _auditFunctions.LogAsync(_user.Id, ApplicationEnumeration.AuditAction.PasswordChange.ToString(), ApplicationEnumeration.ObjectType.AdminUser.ToString(), _user.PublicId.ToString(), null, null, _ipAddress, _ct);
-                return CommonFunctions.AppSuccess(ApplicationConstants.Auth.PasswordChanged, _methodName);
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return ApplicationCommonFunctions.SystemError(_methodName);
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return _functionReturn;
         }
 
         public async Task<(CurrentUserResponse currentUser, IFunctionReturn functionReturn)> GetCurrentUserAsync(Guid _userPublicId, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Auth:GetCurrentUser";
+            CurrentUserResponse _currentUser = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            AdminUser _user = null;
+            #endregion
+
             try
             {
-                AdminUser _user = await GetUserByPublicIdAsync(_userPublicId, _ct);
+                _user = await GetUserByPublicIdAsync(_userPublicId, _ct);
                 if (_user == null || _user.Status != ApplicationDatabaseConstants.Status.Active)
                 {
-                    return (null, Unauthorized(Constants.TokenMessages.UnAuthorizedAccess, _methodName));
+                    _currentUser = null;
+                    _functionReturn = Unauthorized(Constants.TokenMessages.UnAuthorizedAccess, _methodName);
                 }
-                return (await BuildCurrentUserAsync(_user, _ct), new FunctionReturn { MethodName = _methodName });
+                else
+                {
+                    _currentUser = await BuildCurrentUserAsync(_user, _ct);
+                    _functionReturn = new FunctionReturn { MethodName = _methodName };
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _currentUser = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_currentUser, _functionReturn);
         }
 
         public async Task<bool> IsAccessTokenUserValidAsync(Guid _userPublicId, int _permissionVersion, CancellationToken _ct = default)

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using SageAdminApi.Models;
 
 namespace SageAdminApi.AppFunctions
 {
@@ -56,13 +57,5 @@ namespace SageAdminApi.AppFunctions
         }
 
         public override string ToString() => _sb.ToString();
-    }
-
-    /// <summary>A file for the controller to send.</summary>
-    public class ExportFile
-    {
-        public string FileName { get; set; } = string.Empty;
-        public byte[] Content { get; set; } = Array.Empty<byte>();
-        public int RowCount { get; set; }
     }
 }

@@ -16,24 +16,10 @@ using SageCommonLib.Models.Paging;
 using SP = SageAdminApi.Globals.ApplicationDatabaseConstants.StoredProcedures;
 using SageAdminApi.AppFunctions.Interfaces;
 using static SageCommonLib.AppFunctions.Sql;
+using SageAdminApi.Models;
 
 namespace SageAdminApi.AppFunctions
 {
-    /// <summary>One change to a sales user, from the Admin Panel or from their manager in the User Panel.</summary>
-    public class SalesUserHistoryEntry
-    {
-        public DateTime AtUtc { get; set; }
-        public Guid? SalesUserId { get; set; }
-        public string SalesUserName { get; set; }
-        public string Username { get; set; }
-        /// <summary>Created, Status, Manager, Role, Details, Cancel requests.</summary>
-        public string Change { get; set; } = string.Empty;
-        /// <summary>e.g. "Active → Inactive", "Kumar Gaurav → Asha Rao".</summary>
-        public string Details { get; set; } = string.Empty;
-        public string ByName { get; set; }
-        /// <summary>"Admin Panel" or "User Panel".</summary>
-        public string ByPanel { get; set; } = string.Empty;
-    }
 
     /// <summary>
     /// History of sales users read from dbo.AuditLogs (EntityType SalesUser): accounts created, activated / deactivated,
@@ -53,55 +39,72 @@ namespace SageAdminApi.AppFunctions
 
         public async Task<(PagedResult<SalesUserHistoryEntry> result, IFunctionReturn functionReturn)> GetHistoryAsync(Guid? _salesUserId, HttpPaging _paging, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:SalesUserHistory:Get";
+            PagedResult<SalesUserHistoryEntry> _result = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            PaginationParams _page = null;
+            SqlParameter _totalCount = null;
+            DataTable _dataTable = null;
+            List<SalesUserHistoryEntry> _entries = null;
+            #endregion
+
             try
             {
                 // One page of audit rows, newest first; an audit row may record more than one change (e.g. manager and role).
-                PaginationParams _page = new Pagination().GetPagingParams(_paging ?? new HttpPaging(), new[] { "atUtc" }, "atUtc");
-                SqlParameter _totalCount = IntOut("@TotalCount");
-                (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.SalesUserHistoryGetPaged, new[]
+                _page = new Pagination().GetPagingParams(_paging ?? new HttpPaging(), new[] { "atUtc" }, "atUtc");
+                _totalCount = IntOut("@TotalCount");
+                (_functionReturn, _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.SalesUserHistoryGetPaged, new[]
                 {
                     P("@SalesUserPublicId", _salesUserId), P("@Offset", _page.Offset), P("@PageSize", _page.PageSize), _totalCount
                 }, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                var _entries = new List<SalesUserHistoryEntry>();
-                foreach (DataRow _row in _dataTable.Rows)
+                if (_functionReturn.Status == false)
                 {
-                    string _action = _row.GetText("Action");
-                    JsonElement? _old = Parse(_row.GetText("OldValues"));
-                    JsonElement? _new = Parse(_row.GetText("NewValues"));
-                    bool _fromUserPanel = _row["ActorUserId"] == DBNull.Value;
-                    // User Panel rows: { By, SalesUserId, SalesUserName (the manager), Values }.
-                    JsonElement? _values = _fromUserPanel && _new.HasValue && _new.Value.TryGetProperty("Values", out JsonElement _v) ? _v : (JsonElement?)null;
-
-                    var _base = new SalesUserHistoryEntry
-                    {
-                        AtUtc = _row.GetUtc("CreatedAtUtc"),
-                        SalesUserId = _row.GetNullableGuid("SalesUserId"),
-                        SalesUserName = _row.GetText("SalesUserName"),
-                        Username = _row.GetText("Username"),
-                        ByName = _fromUserPanel ? Text(_new, "SalesUserName") : _row.GetText("AdminName"),
-                        // I2k2Sync: the record brought in line with i2k2's login answer when the person signed in.
-                        ByPanel = _action == "I2k2Sync" ? "i2k2 sign-in" : _fromUserPanel ? "User Panel" : "Admin Panel"
-                    };
-
-                    foreach ((string _change, string _details) in Describe(_action, _old, _new, _values))
-                    {
-                        _entries.Add(new SalesUserHistoryEntry
-                        {
-                            AtUtc = _base.AtUtc, SalesUserId = _base.SalesUserId, SalesUserName = _base.SalesUserName, Username = _base.Username,
-                            ByName = _base.ByName, ByPanel = _base.ByPanel, Change = _change, Details = _details
-                        });
-                    }
+                    _result = null;
                 }
-                return (new PagedResult<SalesUserHistoryEntry> { Items = _entries, Page = _page.Page, PageSize = _page.PageSize, TotalCount = OutInt(_totalCount) }, _functionReturn);
+                else
+                {
+                    _entries = new List<SalesUserHistoryEntry>();
+                    foreach (DataRow _row in _dataTable.Rows)
+                    {
+                        string _action = _row.GetText("Action");
+                        JsonElement? _old = Parse(_row.GetText("OldValues"));
+                        JsonElement? _new = Parse(_row.GetText("NewValues"));
+                        bool _fromUserPanel = _row["ActorUserId"] == DBNull.Value;
+                        // User Panel rows: { By, SalesUserId, SalesUserName (the manager), Values }.
+                        JsonElement? _values = _fromUserPanel && _new.HasValue && _new.Value.TryGetProperty("Values", out JsonElement _v) ? _v : (JsonElement?)null;
+
+                        var _base = new SalesUserHistoryEntry
+                        {
+                            AtUtc = _row.GetUtc("CreatedAtUtc"),
+                            SalesUserId = _row.GetNullableGuid("SalesUserId"),
+                            SalesUserName = _row.GetText("SalesUserName"),
+                            Username = _row.GetText("Username"),
+                            ByName = _fromUserPanel ? Text(_new, "SalesUserName") : _row.GetText("AdminName"),
+                            // I2k2Sync: the record brought in line with i2k2's login answer when the person signed in.
+                            ByPanel = _action == "I2k2Sync" ? "i2k2 sign-in" : _fromUserPanel ? "User Panel" : "Admin Panel"
+                        };
+
+                        foreach ((string _change, string _details) in Describe(_action, _old, _new, _values))
+                        {
+                            _entries.Add(new SalesUserHistoryEntry
+                            {
+                                AtUtc = _base.AtUtc, SalesUserId = _base.SalesUserId, SalesUserName = _base.SalesUserName, Username = _base.Username,
+                                ByName = _base.ByName, ByPanel = _base.ByPanel, Change = _change, Details = _details
+                            });
+                        }
+                    }
+                    _result = new PagedResult<SalesUserHistoryEntry> { Items = _entries, Page = _page.Page, PageSize = _page.PageSize, TotalCount = OutInt(_totalCount) };
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _result = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_result, _functionReturn);
         }
 
         /// <summary>Turns one audit row into the changes it records (an edit can change manager and role at once).</summary>

@@ -239,16 +239,26 @@ namespace SageUserApi.AppFunctions
 
         public async Task<(PagedResult<LeadDto> result, IFunctionReturn functionReturn)> GetLeadsAsync(LeadFilter _filter, SalesUserContext _user, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Lead:GetLeads";
+            PagedResult<LeadDto> _result = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            PaginationParams _paging = null;
+            string _search = null;
+            string _aging = null;
+            SqlParameter _totalCount = null;
+            DataTable _dataTable = null;
+            #endregion
+
             try
             {
                 _filter ??= new LeadFilter();
-                PaginationParams _paging = new Pagination().GetPagingParams(_filter, SortKeys, "leadNumber");
-                string _search = string.IsNullOrWhiteSpace(_filter.Search) ? null : "%" + _filter.Search.Trim().EscapeLike() + "%";
-                string _aging = Array.IndexOf(AgingBuckets, _filter.Aging) >= 0 ? _filter.Aging : null;
-                var _totalCount = IntOut("@TotalCount");
+                _paging = new Pagination().GetPagingParams(_filter, SortKeys, "leadNumber");
+                _search = string.IsNullOrWhiteSpace(_filter.Search) ? null : "%" + _filter.Search.Trim().EscapeLike() + "%";
+                _aging = Array.IndexOf(AgingBuckets, _filter.Aging) >= 0 ? _filter.Aging : null;
+                _totalCount = IntOut("@TotalCount");
 
-                (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.LeadGetPaged, new[]
+                (_functionReturn, _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.LeadGetPaged, new[]
                 {
                     P("@ActorSalesUserId", _user.Id), P("@Search", _search), P("@StatusId", _filter.StatusId), P("@ProductId", _filter.ProductId),
                     P("@AssignedPublicId", _filter.AssignedId), P("@GeneratedByPublicId", _filter.GeneratedById), P("@Aging", _aging),
@@ -256,92 +266,135 @@ namespace SageUserApi.AppFunctions
                     P("@SortBy", _paging.SortBy), P("@SortDirection", _paging.SortDirection), P("@Offset", _paging.Offset), P("@PageSize", _paging.PageSize),
                     _totalCount
                 }, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                return (new PagedResult<LeadDto>
+                if (_functionReturn.Status == false)
                 {
-                    Items = _dataTable.MapRows(Map),
-                    Page = _paging.Page,
-                    PageSize = _paging.PageSize,
-                    TotalCount = OutInt(_totalCount)
-                }, _functionReturn);
+                    _result = null;
+                }
+                else
+                {
+                    _result = new PagedResult<LeadDto>
+                    {
+                        Items = _dataTable.MapRows(Map),
+                        Page = _paging.Page,
+                        PageSize = _paging.PageSize,
+                        TotalCount = OutInt(_totalCount)
+                    };
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _result = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_result, _functionReturn);
         }
 
         public async Task<(LeadSummary summary, IFunctionReturn functionReturn)> GetSummaryAsync(bool _mine, SalesUserContext _user, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Lead:GetSummary";
+            LeadSummary _summary = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            DataTable _dataTable = null;
+            #endregion
+
             try
             {
-                (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.LeadSummary, new[]
+                (_functionReturn, _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.LeadSummary, new[]
                 {
                     P("@ActorSalesUserId", _user.Id), P("@Mine", _mine)
                 }, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                var _summary = new LeadSummary();
-                foreach (DataRow _row in _dataTable.Rows)
+                if (_functionReturn.Status == false)
                 {
-                    var _item = new LeadSummaryItem
-                    {
-                        Id = _row.GetInt("Id"), Code = _row.GetText("Code"), Name = _row.GetText("Name"),
-                        Total = _row.GetInt("Total"), Won = _row.GetInt("Won"), Revenue = _row.GetDecimal("Revenue")
-                    };
-                    switch (_row.GetText("Section"))
-                    {
-                        case "Total":
-                            _summary.TotalLeads = _item.Total;
-                            _summary.WonLeads = _item.Won;
-                            _summary.WonRevenueMonthly = _item.Revenue;
-                            break;
-                        case "Status": _summary.Statuses.Add(_item); break;
-                        case "Source": _summary.Sources.Add(_item); break;
-                        case "Aging": _summary.Aging.Add(_item); break;
-                        case "Type": _summary.Types.Add(_item); break;
-                        case "Product": _summary.Products.Add(_item); break;
-                    }
+                    _summary = null;
                 }
-                _summary.Statuses = _summary.Statuses.OrderBy(x => x.Id).ToList();
-                _summary.Aging = _summary.Aging.OrderBy(x => x.Id).ToList();
-                _summary.Sources = _summary.Sources.OrderByDescending(x => x.Total).ThenBy(x => x.Name).ToList();
-                _summary.Products = _summary.Products.OrderByDescending(x => x.Revenue).ThenBy(x => x.Name).ToList();
-                _summary.ConversionRate = _summary.TotalLeads > 0 ? decimal.Round(_summary.WonLeads * 100m / _summary.TotalLeads, 2) : 0m;
-                _summary.WonRevenueAnnualized = _summary.WonRevenueMonthly * 12;
-                return (_summary, _functionReturn);
+                else
+                {
+                    _summary = new LeadSummary();
+                    foreach (DataRow _row in _dataTable.Rows)
+                    {
+                        var _item = new LeadSummaryItem
+                        {
+                            Id = _row.GetInt("Id"), Code = _row.GetText("Code"), Name = _row.GetText("Name"),
+                            Total = _row.GetInt("Total"), Won = _row.GetInt("Won"), Revenue = _row.GetDecimal("Revenue")
+                        };
+                        switch (_row.GetText("Section"))
+                        {
+                            case "Total":
+                                _summary.TotalLeads = _item.Total;
+                                _summary.WonLeads = _item.Won;
+                                _summary.WonRevenueMonthly = _item.Revenue;
+                                break;
+                            case "Status": _summary.Statuses.Add(_item); break;
+                            case "Source": _summary.Sources.Add(_item); break;
+                            case "Aging": _summary.Aging.Add(_item); break;
+                            case "Type": _summary.Types.Add(_item); break;
+                            case "Product": _summary.Products.Add(_item); break;
+                        }
+                    }
+                    _summary.Statuses = _summary.Statuses.OrderBy(x => x.Id).ToList();
+                    _summary.Aging = _summary.Aging.OrderBy(x => x.Id).ToList();
+                    _summary.Sources = _summary.Sources.OrderByDescending(x => x.Total).ThenBy(x => x.Name).ToList();
+                    _summary.Products = _summary.Products.OrderByDescending(x => x.Revenue).ThenBy(x => x.Name).ToList();
+                    _summary.ConversionRate = _summary.TotalLeads > 0 ? decimal.Round(_summary.WonLeads * 100m / _summary.TotalLeads, 2) : 0m;
+                    _summary.WonRevenueAnnualized = _summary.WonRevenueMonthly * 12;
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _summary = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_summary, _functionReturn);
         }
 
         public async Task<(LeadDto lead, IFunctionReturn functionReturn)> GetLeadAsync(Guid _id, SalesUserContext _user, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Lead:GetLead";
+            LeadDto _lead = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            #endregion
+
             try
             {
-                LeadDto _lead = await ReadOneAsync(_id, _user, _ct);
-                return _lead == null ? (null, NotFound(_methodName)) : (_lead, new FunctionReturn { MethodName = _methodName });
+                _lead = await ReadOneAsync(_id, _user, _ct);
+                if (_lead == null)
+                {
+                    _lead = null;
+                    _functionReturn = NotFound(_methodName);
+                }
+                else
+                {
+                    _functionReturn = new FunctionReturn { MethodName = _methodName };
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _lead = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_lead, _functionReturn);
         }
 
         public async Task<(LeadOptions options, IFunctionReturn functionReturn)> GetOptionsAsync(CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Lead:GetOptions";
+            LeadOptions _options = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            StringBuilder _sqlQuery = null;
+            #endregion
+
             try
             {
-                var _options = new LeadOptions();
+                _options = new LeadOptions();
                 async Task<DataTable> Read(string _sql)
                 {
                     (IFunctionReturn _read, DataTable _table) = await _databaseFunctions.ExecuteSelectDataTableAsync(_sql, null, _methodName, _ct);
@@ -349,7 +402,7 @@ namespace SageUserApi.AppFunctions
                     return _table;
                 }
 
-                StringBuilder _sqlQuery = new StringBuilder();
+                _sqlQuery = new StringBuilder();
                 _sqlQuery.Append(" SELECT 'Product' AS List, Id, Name, SortOrder, CategoryId FROM dbo.LeadProducts WHERE IsActive = 1 ");
                 _sqlQuery.Append(" UNION ALL SELECT 'Source', Id, Name, SortOrder, CAST(NULL AS BIGINT) FROM dbo.LeadSources WHERE IsActive = 1 ");
                 _sqlQuery.Append(" UNION ALL SELECT 'BillingCycle', Id, Name, SortOrder, CAST(NULL AS BIGINT) FROM dbo.LeadBillingCycles WHERE IsActive = 1 ");
@@ -390,199 +443,356 @@ namespace SageUserApi.AppFunctions
                 {
                     Id = _row.GetGuid("PublicId"), Name = _row.GetText("Name"), Role = _row.GetText("Role"), IsActive = _row.GetBool("IsActive")
                 });
-                return (_options, new FunctionReturn { MethodName = _methodName });
+                _functionReturn = new FunctionReturn { MethodName = _methodName };
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _options = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_options, _functionReturn);
         }
 
         public async Task<(LeadDto lead, IFunctionReturn functionReturn)> SaveLeadAsync(Guid? _id, HttpLeadPostParams _params, SalesUserContext _user, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = _id.HasValue ? "F:Lead:Update" : "F:Lead:Create";
+            LeadDto _lead = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            LeadDto _before = null;
+            Guid _companyId = default;
+            List<SqlParameter> _parameters = null;
+            List<string> _errors = null;
+            Guid _savedId = default;
+            LeadDto _saved = null;
+            bool _isDone = false;
+            #endregion
+
             try
             {
                 _params ??= new HttpLeadPostParams();
-                LeadDto _before = null;
-                Guid _companyId;
+                _before = null;
                 if (_id.HasValue)
                 {
                     // Edit: only the creator or their manager; the company stays as it is.
                     _before = await ReadOneAsync(_id.Value, _user, _ct);
-                    if (_before == null) return (null, NotFound(_methodName));
-                    // A quotation was generated: the lead is locked while it waits and once it is an order (CanEdit is false then too).
-                    if (_before.SaleId.HasValue || _before.QuoteStatus == "Pending")
-                        return (null, Invalid(new List<string> { "This lead has a quotation or an order and can no longer be changed. Add a comment instead." }, _methodName));
-                    if (!_before.CanEdit) return (null, Forbidden("Only the person who created this lead and their manager can change it.", _methodName));
-                    if (_params.CustomerId.HasValue && _params.CustomerId != _before.CompanyId)
-                        return (null, Invalid(new List<string> { "The company of a lead cannot be changed." }, _methodName));
-                    _companyId = _before.CompanyId;
+                    if (_before == null)
+                    {
+                        _lead = null;
+                        _functionReturn = NotFound(_methodName);
+                        _isDone = true;
+                    }
+                    else
+                    {
+                        // A quotation was generated: the lead is locked while it waits and once it is an order (CanEdit is false then too).
+                        if (_before.SaleId.HasValue || _before.QuoteStatus == "Pending")
+                        {
+                            _lead = null;
+                            _functionReturn = Invalid(new List<string> { "This lead has a quotation or an order and can no longer be changed. Add a comment instead." }, _methodName);
+                            _isDone = true;
+                        }
+                        else if (!_before.CanEdit)
+                        {
+                            _lead = null;
+                            _functionReturn = Forbidden("Only the person who created this lead and their manager can change it.", _methodName);
+                            _isDone = true;
+                        }
+                        else if (_params.CustomerId.HasValue && _params.CustomerId != _before.CompanyId)
+                        {
+                            _lead = null;
+                            _functionReturn = Invalid(new List<string> { "The company of a lead cannot be changed." }, _methodName);
+                            _isDone = true;
+                        }
+                        else
+                        {
+                            _companyId = _before.CompanyId;
+                        }
+                    }
+                }
+                else if (!_params.CustomerId.HasValue || _params.CustomerId == Guid.Empty)
+                {
+                    _lead = null;
+                    _functionReturn = Invalid(new List<string> { "Choose the company, or add a new one." }, _methodName);
+                    _isDone = true;
                 }
                 else
                 {
-                    if (!_params.CustomerId.HasValue || _params.CustomerId == Guid.Empty)
-                        return (null, Invalid(new List<string> { "Choose the company, or add a new one." }, _methodName));
                     _companyId = _params.CustomerId.Value;
                 }
 
-                FillHidden(_params, _before, _user);
-                (List<SqlParameter> _parameters, List<string> _errors) = Prepare(_params, _companyId);
-                if (_errors.Count > 0) return (null, Invalid(_errors, _methodName));
-                _parameters.Insert(0, P("@LeadPublicId", _id));
-                _parameters.Insert(1, P("@ActorSalesUserId", _user.Id));
+                if (_isDone == false)
+                {
+                    FillHidden(_params, _before, _user);
+                    (_parameters, _errors) = Prepare(_params, _companyId);
+                    if (_errors.Count > 0)
+                    {
+                        _lead = null;
+                        _functionReturn = Invalid(_errors, _methodName);
+                    }
+                    else
+                    {
+                        _parameters.Insert(0, P("@LeadPublicId", _id));
+                        _parameters.Insert(1, P("@ActorSalesUserId", _user.Id));
+                        try
+                        {
+                            _savedId = await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.LeadSave, _parameters, _ct);
+                        }
+                        catch (AppException ex)
+                        {
+                            _lead = null;
+                            _functionReturn = FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName);
+                            _isDone = true;
+                        }
 
-                Guid _savedId;
-                try
-                {
-                    _savedId = await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.LeadSave, _parameters, _ct);
+                        if (_isDone == false)
+                        {
+                            _saved = await ReadOneAsync(_savedId, _user, _ct);
+                            await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, _id.HasValue ? "UpdateLead" : "CreateLead", "Lead", _savedId, _user,
+                                _id.HasValue ? new { Before = AuditOf(_before), After = AuditOf(_saved) } : AuditOf(_saved), _ipAddress, _ct);
+                            _lead = _saved;
+                            _functionReturn = new FunctionReturn
+                            {
+                                MethodName = _methodName,
+                                HttpStatusCode = _id.HasValue ? Constants.HttpStatusCodes.Ok : Constants.HttpStatusCodes.Created,
+                                Message = new List<string> { _id.HasValue ? $"Lead {_saved.LeadNumber} saved." : $"Lead {_saved.LeadNumber} added." }
+                            };
+                        }
+                    }
                 }
-                catch (AppException ex)
-                {
-                    return (null, FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName));
-                }
-
-                LeadDto _saved = await ReadOneAsync(_savedId, _user, _ct);
-                await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, _id.HasValue ? "UpdateLead" : "CreateLead", "Lead", _savedId, _user,
-                    _id.HasValue ? new { Before = AuditOf(_before), After = AuditOf(_saved) } : AuditOf(_saved), _ipAddress, _ct);
-                return (_saved, new FunctionReturn
-                {
-                    MethodName = _methodName,
-                    HttpStatusCode = _id.HasValue ? Constants.HttpStatusCodes.Ok : Constants.HttpStatusCodes.Created,
-                    Message = new List<string> { _id.HasValue ? $"Lead {_saved.LeadNumber} saved." : $"Lead {_saved.LeadNumber} added." }
-                });
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _lead = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_lead, _functionReturn);
         }
 
         public async Task<IFunctionReturn> DeleteLeadAsync(Guid _id, SalesUserContext _user, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Lead:Delete";
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            LeadDto _lead = null;
+            bool _isDone = false;
+            #endregion
+
             try
             {
-                LeadDto _lead = await ReadOneAsync(_id, _user, _ct);
-                if (_lead == null) return NotFound(_methodName);
-                if (!_lead.CanDelete) return Forbidden("Only sales managers can delete leads: their own and their team's.", _methodName);
-                try
+                _lead = await ReadOneAsync(_id, _user, _ct);
+                if (_lead == null)
                 {
-                    await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.LeadDelete, new[] { P("@LeadPublicId", _id), P("@ActorSalesUserId", _user.Id) }, _ct);
+                    _functionReturn = NotFound(_methodName);
                 }
-                catch (AppException ex)
+                else if (!_lead.CanDelete)
                 {
-                    return FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName);
+                    _functionReturn = Forbidden("Only sales managers can delete leads: their own and their team's.", _methodName);
                 }
-                await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "DeleteLead", "Lead", _id, _user, AuditOf(_lead), _ipAddress, _ct);
-                return new FunctionReturn { MethodName = _methodName, Message = new List<string> { $"Lead {_lead.LeadNumber} deleted." } };
+                else
+                {
+                    try
+                    {
+                        await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.LeadDelete, new[] { P("@LeadPublicId", _id), P("@ActorSalesUserId", _user.Id) }, _ct);
+                    }
+                    catch (AppException ex)
+                    {
+                        _functionReturn = FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName);
+                        _isDone = true;
+                    }
+                    if (_isDone == false)
+                    {
+                        await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "DeleteLead", "Lead", _id, _user, AuditOf(_lead), _ipAddress, _ct);
+                        _functionReturn = new FunctionReturn { MethodName = _methodName, Message = new List<string> { $"Lead {_lead.LeadNumber} deleted." } };
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return ApplicationCommonFunctions.SystemError(_methodName);
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return _functionReturn;
         }
 
         public async Task<(PagedResult<LeadCommentDto> result, IFunctionReturn functionReturn)> GetCommentsAsync(Guid _id, HttpPaging _paging, SalesUserContext _user, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Lead:GetComments";
+            PagedResult<LeadCommentDto> _result = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            PaginationParams _p = null;
+            SqlParameter _totalCount = null;
+            DataTable _dataTable = null;
+            #endregion
+
             try
             {
                 // Only for a lead this person sees (theirs, or their team's for a manager).
-                if (await ReadOneAsync(_id, _user, _ct) == null) return (null, NotFound(_methodName));
-                PaginationParams _p = new Pagination().GetPagingParams(_paging ?? new HttpPaging { PageSize = 10 }, new[] { "newest" }, "newest");
-                var _totalCount = IntOut("@TotalCount");
-                (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.LeadCommentGetPaged, new[]
+                if (await ReadOneAsync(_id, _user, _ct) == null)
                 {
-                    P("@LeadPublicId", _id), P("@Offset", _p.Offset), P("@PageSize", _p.PageSize), _totalCount
-                }, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-                return (new PagedResult<LeadCommentDto>
+                    _result = null;
+                    _functionReturn = NotFound(_methodName);
+                }
+                else
                 {
-                    Items = _dataTable.MapRows(_row => new LeadCommentDto
+                    _p = new Pagination().GetPagingParams(_paging ?? new HttpPaging { PageSize = 10 }, new[] { "newest" }, "newest");
+                    _totalCount = IntOut("@TotalCount");
+                    (_functionReturn, _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.LeadCommentGetPaged, new[]
                     {
-                        Id = _row.GetLong("Id"), Comment = _row.GetText("Comment"), ById = _row.GetGuid("ByPublicId"),
-                        ByName = _row.GetText("ByName"), CreatedAtUtc = _row.GetUtc("CreatedAtUtc")
-                    }),
-                    Page = _p.Page,
-                    PageSize = _p.PageSize,
-                    TotalCount = OutInt(_totalCount)
-                }, _functionReturn);
+                        P("@LeadPublicId", _id), P("@Offset", _p.Offset), P("@PageSize", _p.PageSize), _totalCount
+                    }, _methodName, _ct);
+                    if (_functionReturn.Status == false)
+                    {
+                        _result = null;
+                    }
+                    else
+                    {
+                        _result = new PagedResult<LeadCommentDto>
+                        {
+                            Items = _dataTable.MapRows(_row => new LeadCommentDto
+                            {
+                                Id = _row.GetLong("Id"), Comment = _row.GetText("Comment"), ById = _row.GetGuid("ByPublicId"),
+                                ByName = _row.GetText("ByName"), CreatedAtUtc = _row.GetUtc("CreatedAtUtc")
+                            }),
+                            Page = _p.Page,
+                            PageSize = _p.PageSize,
+                            TotalCount = OutInt(_totalCount)
+                        };
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _result = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_result, _functionReturn);
         }
 
         public async Task<(LeadCommentDto comment, IFunctionReturn functionReturn)> AddCommentAsync(Guid _id, HttpLeadCommentPostParams _params, SalesUserContext _user, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Lead:AddComment";
+            LeadCommentDto _returnComment = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            string _comment = null;
+            long _commentId = 0;
+            bool _isDone = false;
+            #endregion
+
             try
             {
-                string _comment = Clean(_params?.Comment?.Replace("\r\n", "\n"));
-                if (_comment == null) return (null, Invalid(new List<string> { "Write a comment." }, _methodName));
-                if (_comment.Length > MaxTextLength) return (null, Invalid(new List<string> { $"A comment must be {MaxTextLength} characters or fewer." }, _methodName));
-                if (await ReadOneAsync(_id, _user, _ct) == null) return (null, NotFound(_methodName));
-
-                long _commentId;
-                try
+                _comment = Clean(_params?.Comment?.Replace("\r\n", "\n"));
+                if (_comment == null)
                 {
-                    _commentId = await _databaseFunctions.ExecuteProcedureScalarAsync<long>(SP.LeadCommentAdd, new[]
+                    _returnComment = null;
+                    _functionReturn = Invalid(new List<string> { "Write a comment." }, _methodName);
+                }
+                else if (_comment.Length > MaxTextLength)
+                {
+                    _returnComment = null;
+                    _functionReturn = Invalid(new List<string> { $"A comment must be {MaxTextLength} characters or fewer." }, _methodName);
+                }
+                else if (await ReadOneAsync(_id, _user, _ct) == null)
+                {
+                    _returnComment = null;
+                    _functionReturn = NotFound(_methodName);
+                }
+                else
+                {
+                    try
                     {
-                        P("@LeadPublicId", _id), P("@ActorSalesUserId", _user.Id), P("@Comment", _comment)
-                    }, _ct);
+                        _commentId = await _databaseFunctions.ExecuteProcedureScalarAsync<long>(SP.LeadCommentAdd, new[]
+                        {
+                            P("@LeadPublicId", _id), P("@ActorSalesUserId", _user.Id), P("@Comment", _comment)
+                        }, _ct);
+                    }
+                    catch (AppException ex)
+                    {
+                        _returnComment = null;
+                        _functionReturn = FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName);
+                        _isDone = true;
+                    }
+                    if (_isDone == false)
+                    {
+                        await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "CommentLead", "Lead", _id, _user, new { CommentId = _commentId, Comment = _comment }, _ipAddress, _ct);
+                        _returnComment = new LeadCommentDto { Id = _commentId, Comment = _comment, ById = _user.PublicId, ByName = _user.Name, CreatedAtUtc = DateTime.UtcNow };
+                        _functionReturn = new FunctionReturn { MethodName = _methodName, HttpStatusCode = Constants.HttpStatusCodes.Created, Message = new List<string> { "Comment posted." } };
+                    }
                 }
-                catch (AppException ex)
-                {
-                    return (null, FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName));
-                }
-                await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "CommentLead", "Lead", _id, _user, new { CommentId = _commentId, Comment = _comment }, _ipAddress, _ct);
-                return (new LeadCommentDto { Id = _commentId, Comment = _comment, ById = _user.PublicId, ByName = _user.Name, CreatedAtUtc = DateTime.UtcNow },
-                    new FunctionReturn { MethodName = _methodName, HttpStatusCode = Constants.HttpStatusCodes.Created, Message = new List<string> { "Comment posted." } });
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _returnComment = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_returnComment, _functionReturn);
         }
 
         public async Task<(PagedResult<LeadUpdateDto> result, IFunctionReturn functionReturn)> GetUpdatesAsync(Guid _id, HttpPaging _paging, SalesUserContext _user, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Lead:GetUpdates";
+            PagedResult<LeadUpdateDto> _result = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            PaginationParams _p = null;
+            SqlParameter _totalCount = null;
+            DataTable _dataTable = null;
+            #endregion
+
             try
             {
-                if (await ReadOneAsync(_id, _user, _ct) == null) return (null, NotFound(_methodName));
-                PaginationParams _p = new Pagination().GetPagingParams(_paging ?? new HttpPaging(), new[] { "newest" }, "newest");
-                var _totalCount = IntOut("@TotalCount");
-                (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.LeadUpdateGetPaged, new[]
+                if (await ReadOneAsync(_id, _user, _ct) == null)
                 {
-                    P("@LeadPublicId", _id), P("@Offset", _p.Offset), P("@PageSize", _p.PageSize), _totalCount
-                }, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-                return (new PagedResult<LeadUpdateDto>
+                    _result = null;
+                    _functionReturn = NotFound(_methodName);
+                }
+                else
                 {
-                    Items = _dataTable.MapRows(_row => new LeadUpdateDto
+                    _p = new Pagination().GetPagingParams(_paging ?? new HttpPaging(), new[] { "newest" }, "newest");
+                    _totalCount = IntOut("@TotalCount");
+                    (_functionReturn, _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.LeadUpdateGetPaged, new[]
                     {
-                        Id = _row.GetLong("Id"), Kind = _row.GetText("Kind"), Field = _row.GetText("Field"),
-                        OldValue = _row.GetText("OldValue"), NewValue = _row.GetText("NewValue"),
-                        ById = _row.GetGuid("ByPublicId"), ByName = _row.GetText("ByName"), CreatedAtUtc = _row.GetUtc("CreatedAtUtc")
-                    }),
-                    Page = _p.Page,
-                    PageSize = _p.PageSize,
-                    TotalCount = OutInt(_totalCount)
-                }, _functionReturn);
+                        P("@LeadPublicId", _id), P("@Offset", _p.Offset), P("@PageSize", _p.PageSize), _totalCount
+                    }, _methodName, _ct);
+                    if (_functionReturn.Status == false)
+                    {
+                        _result = null;
+                    }
+                    else
+                    {
+                        _result = new PagedResult<LeadUpdateDto>
+                        {
+                            Items = _dataTable.MapRows(_row => new LeadUpdateDto
+                            {
+                                Id = _row.GetLong("Id"), Kind = _row.GetText("Kind"), Field = _row.GetText("Field"),
+                                OldValue = _row.GetText("OldValue"), NewValue = _row.GetText("NewValue"),
+                                ById = _row.GetGuid("ByPublicId"), ByName = _row.GetText("ByName"), CreatedAtUtc = _row.GetUtc("CreatedAtUtc")
+                            }),
+                            Page = _p.Page,
+                            PageSize = _p.PageSize,
+                            TotalCount = OutInt(_totalCount)
+                        };
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _result = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_result, _functionReturn);
         }
 
         public async Task<LeadDto> CreateForQuoteAsync(Guid _saleId, Guid _companyId, OrderContactParams _contact, SalesUserContext _user, string _ipAddress, CancellationToken _ct = default)

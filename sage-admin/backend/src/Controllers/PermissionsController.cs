@@ -45,8 +45,15 @@ namespace SageAdminApi.Controllers
             try
             {
                 (PagedResult<PermissionDto> _result, IFunctionReturn _functionReturn) = await _permissionFunctions.GetPermissionsAsync(_filter, _ct);
-                if (!_functionReturn.Status) return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
-                return new OkObjectResult(_apiResponse.Success(_result));
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return new OkObjectResult(_apiResponse.Success(_result));
+                }
             }
             catch (Exception ex)
             {
@@ -68,8 +75,15 @@ namespace SageAdminApi.Controllers
             try
             {
                 (List<ModuleDto> _modules, IFunctionReturn _functionReturn) = await _permissionFunctions.GetModulesAsync(includeInactive, _ct);
-                if (!_functionReturn.Status) return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
-                return new OkObjectResult(_apiResponse.Success(_modules));
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return new OkObjectResult(_apiResponse.Success(_modules));
+                }
             }
             catch (Exception ex)
             {
@@ -91,8 +105,15 @@ namespace SageAdminApi.Controllers
             try
             {
                 (ModuleDto _module, IFunctionReturn _functionReturn) = await _permissionFunctions.CreateModuleAsync(_params, await ActorIdAsync(_ct), ApplicationCommonFunctions.GetClientIp(HttpContext), _ct);
-                if (!_functionReturn.Status) return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
-                return Created(_module, "Module created.");
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return Created(_module, "Module created.");
+                }
             }
             catch (Exception ex)
             {
@@ -114,8 +135,15 @@ namespace SageAdminApi.Controllers
             try
             {
                 (ModuleDto _module, IFunctionReturn _functionReturn) = await _permissionFunctions.UpdateModuleAsync(id, _params, await ActorIdAsync(_ct), ApplicationCommonFunctions.GetClientIp(HttpContext), _ct);
-                if (!_functionReturn.Status) return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
-                return new OkObjectResult(_apiResponse.Success(_module, "Module updated."));
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return new OkObjectResult(_apiResponse.Success(_module, "Module updated."));
+                }
             }
             catch (Exception ex)
             {
@@ -136,8 +164,15 @@ namespace SageAdminApi.Controllers
             try
             {
                 (PermissionDto _permission, IFunctionReturn _functionReturn) = await _permissionFunctions.CreatePermissionAsync(_params, await ActorIdAsync(_ct), ApplicationCommonFunctions.GetClientIp(HttpContext), _ct);
-                if (!_functionReturn.Status) return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
-                return Created(_permission, "Permission created.");
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return Created(_permission, "Permission created.");
+                }
             }
             catch (Exception ex)
             {
@@ -159,8 +194,15 @@ namespace SageAdminApi.Controllers
             try
             {
                 (PermissionDto _permission, IFunctionReturn _functionReturn) = await _permissionFunctions.UpdatePermissionAsync(id, _params, await ActorIdAsync(_ct), ApplicationCommonFunctions.GetClientIp(HttpContext), _ct);
-                if (!_functionReturn.Status) return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
-                return new OkObjectResult(_apiResponse.Success(_permission, "Permission updated."));
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return new OkObjectResult(_apiResponse.Success(_permission, "Permission updated."));
+                }
             }
             catch (Exception ex)
             {

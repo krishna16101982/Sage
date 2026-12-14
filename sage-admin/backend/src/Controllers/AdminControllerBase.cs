@@ -12,9 +12,8 @@ namespace SageAdminApi.Controllers
 {
     /// <summary>
     /// What every Admin API controller needs: the signed-in admin, their internal id for audit rows, the client IP, and
-    /// RunAsync, which turns a function's (data, FunctionReturn) into the common response envelope.
-    /// An action then reads:
-    /// <code>=> RunAsync("C:Customers:GetCustomer", () => _customerFunctions.GetCustomerAsync(id, _ct));</code>
+    /// SuccessResult, the "good return" envelope. Each action is written out the same way (ixcheck style): permission
+    /// comment, _methodName, try { call the function; if (Status == false) error else good return } catch -> 500.
     /// </summary>
     public abstract class AdminControllerBase : ControllerBase
     {
@@ -39,24 +38,14 @@ namespace SageAdminApi.Controllers
         protected string ClientIp => ApplicationCommonFunctions.GetClientIp(HttpContext);
 
         /// <summary>
-        /// Runs one action and returns the common envelope: the function's status code (200 when it sets none) and its first
-        /// message, or its error. An unexpected exception is logged and answered with a generic 500.
+        /// The "good return" of an action: the common envelope with the function's status code (200 when it sets none) and
+        /// its first message ("OK" when it has none).
         /// </summary>
-        protected async Task<IActionResult> RunAsync<T>(string _methodName, Func<Task<(T data, IFunctionReturn functionReturn)>> _action)
+        protected IActionResult SuccessResult<T>(T _data, IFunctionReturn _functionReturn)
         {
-            try
-            {
-                (T _data, IFunctionReturn _functionReturn) = await _action();
-                if (!_functionReturn.Status) return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
-                string _status = string.IsNullOrEmpty(_functionReturn.HttpStatusCode) ? "200" : _functionReturn.HttpStatusCode;
-                string _message = _functionReturn.Message.Count > 0 ? _functionReturn.Message[0] : "OK";
-                return new ObjectResult(_apiResponse.Success(_data, _message, _status)) { StatusCode = int.Parse(_status) };
-            }
-            catch (Exception ex)
-            {
-                _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
-            }
+            string _status = string.IsNullOrEmpty(_functionReturn.HttpStatusCode) ? "200" : _functionReturn.HttpStatusCode;
+            string _message = _functionReturn.Message != null && _functionReturn.Message.Count > 0 ? _functionReturn.Message[0] : "OK";
+            return new ObjectResult(_apiResponse.Success(_data, _message, _status)) { StatusCode = int.Parse(_status) };
         }
     }
 }

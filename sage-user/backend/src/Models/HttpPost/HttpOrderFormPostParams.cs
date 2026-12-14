@@ -1,10 +1,11 @@
 using System;
 using SageUserApi.Models;
+using SageUserApi.Models.Interfaces;
 
 namespace SageUserApi.Models.HttpPost
 {
     /// <summary>Body of POST api/user/order-form: everything the simple sale has, plus the order-form details.</summary>
-    public class HttpOrderFormPostParams
+    public class HttpOrderFormPostParams : IHttpOrderFormPostParams
     {
         // ---- The sale (same rules as POST api/user/sales) ----
         public Guid? CustomerId { get; set; }
@@ -52,21 +53,5 @@ namespace SageUserApi.Models.HttpPost
         /// the sale (manager) or asks the manager to (sales person), with CancelReason.</summary>
         public int? TrackingStatusId { get; set; }
         public string CancelReason { get; set; }
-    }
-
-    /// <summary>Body of PUT api/user/order-form/{saleId}/tracking (the Order forms list).</summary>
-    public class HttpOrderTrackingParams
-    {
-        public int TrackingStatusId { get; set; }
-        /// <summary>Needed for Cancelled.</summary>
-        public string Reason { get; set; }
-    }
-
-    public class OrderContactParams
-    {
-        public string Name { get; set; }
-        public string Designation { get; set; }
-        public string Email { get; set; }
-        public string Phone { get; set; }
     }
 }

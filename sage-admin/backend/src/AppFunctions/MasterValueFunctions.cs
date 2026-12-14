@@ -99,73 +99,134 @@ namespace SageAdminApi.AppFunctions
 
         public async Task<(List<MasterList> lists, IFunctionReturn functionReturn)> GetListsAsync(CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:MasterValue:GetLists";
+            List<MasterList> _lists = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            List<MasterValueDto> _values = null;
+            #endregion
+
             try
             {
-                (IFunctionReturn _functionReturn, List<MasterValueDto> _values) = await ReadAsync(null, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-                List<MasterList> _lists = Lists.Select(l => new MasterList
+                (_functionReturn, _values) = await ReadAsync(null, _methodName, _ct);
+                if (_functionReturn.Status == false)
                 {
-                    MasterType = l.Type,
-                    Label = l.Label,
-                    Values = _values.Where(v => v.MasterType == l.Type).ToList()
-                }).ToList();
-                return (_lists, _functionReturn);
+                    _lists = null;
+                }
+                else
+                {
+                    _lists = Lists.Select(l => new MasterList
+                    {
+                        MasterType = l.Type,
+                        Label = l.Label,
+                        Values = _values.Where(v => v.MasterType == l.Type).ToList()
+                    }).ToList();
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _lists = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_lists, _functionReturn);
         }
 
         public async Task<(MasterValueDto value, IFunctionReturn functionReturn)> SaveAsync(int? _id, HttpMasterValuePostParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = _id.HasValue ? "F:MasterValue:Update" : "F:MasterValue:Create";
+            MasterValueDto _value = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            string _type = null;
+            string _code = null;
+            string _name = null;
+            List<string> _errors = null;
+            MasterValueDto _existing = null;
+            IFunctionReturn _read = null;
+            List<MasterValueDto> _found = null;
+            long _newId = 0;
+            IFunctionReturn _reread = null;
+            List<MasterValueDto> _after = null;
+            MasterValueDto _saved = null;
+            bool _isDone = false;
+            #endregion
+
             try
             {
                 _params ??= new HttpMasterValuePostParams();
-                string _type = _params.MasterType?.Trim();
-                string _code = _params.Code?.Trim().ToUpperInvariant();
-                string _name = Clean(_params.Name);
-                var _errors = new List<string>();
+                _type = _params.MasterType?.Trim();
+                _code = _params.Code?.Trim().ToUpperInvariant();
+                _name = Clean(_params.Name);
+                _errors = new List<string>();
                 if (!Lists.Any(l => l.Type == _type)) _errors.Add("Choose a list.");
                 if (string.IsNullOrEmpty(_code) || !CodeRegex().IsMatch(_code)) _errors.Add("Code: 1 to 30 capital letters, digits or _.");
                 else if (_type == "PaidMonths" && !(int.TryParse(_code, out int _months) && _months >= 1 && _months <= 120 && _code == _months.ToString()))
                     _errors.Add("Paid months: the code is the number of months, 1 to 120.");
                 if (string.IsNullOrEmpty(_name) || _name.Length > 100) _errors.Add("Name is required (up to 100 characters).");
                 if (_params.SortOrder < 0 || _params.SortOrder > 10000) _errors.Add("Order must be between 0 and 10000.");
-                if (_errors.Count > 0) return (null, Invalid(_errors, _methodName));
-
-                MasterValueDto _existing = null;
-                if (_id.HasValue)
+                if (_errors.Count > 0)
                 {
-                    (IFunctionReturn _read, List<MasterValueDto> _found) = await ReadAsync(_id, _methodName, _ct);
-                    if (!_read.Status) return (null, _read);
-                    _existing = _found.FirstOrDefault();
-                    if (_existing == null) return (null, ApplicationCommonFunctions.NotFound("List value not found.", _methodName));
+                    _value = null;
+                    _functionReturn = Invalid(_errors, _methodName);
                 }
-
-                (IFunctionReturn _functionReturn, long _newId) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.MasterValueSave, new[]
+                else
                 {
-                    P("@Id", _id), P("@MasterType", _type), P("@Code", _code), P("@Name", _name), P("@SortOrder", _params.SortOrder),
-                    P("@IsDefault", _params.IsDefault), P("@IsActive", _params.IsActive), P("@ActorUserId", _actorUserId)
-                }, _methodName, _id.HasValue ? "List value saved." : "List value added.", _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
+                    _existing = null;
+                    if (_id.HasValue)
+                    {
+                        (_read, _found) = await ReadAsync(_id, _methodName, _ct);
+                        if (_read.Status == false)
+                        {
+                            _value = null;
+                            _functionReturn = _read;
+                            _isDone = true;
+                        }
+                        else
+                        {
+                            _existing = _found.FirstOrDefault();
+                            if (_existing == null)
+                            {
+                                _value = null;
+                                _functionReturn = ApplicationCommonFunctions.NotFound("List value not found.", _methodName);
+                                _isDone = true;
+                            }
+                        }
+                    }
 
-                (IFunctionReturn _reread, List<MasterValueDto> _after) = await ReadAsync((int)_newId, _methodName, _ct);
-                EnsureRead(_reread);
-                MasterValueDto _saved = _after[0];
-                await _auditFunctions.LogAsync(_actorUserId, (_id.HasValue ? ApplicationEnumeration.AuditAction.Update : ApplicationEnumeration.AuditAction.Create).ToString(),
-                    ApplicationEnumeration.ObjectType.MasterValue.ToString(), _saved.Id.ToString(), Snapshot(_existing), Snapshot(_saved), _ipAddress, _ct);
-                if (!_id.HasValue) _functionReturn.HttpStatusCode = Constants.HttpStatusCodes.Created;
-                return (_saved, _functionReturn);
+                    if (_isDone == false)
+                    {
+                        (_functionReturn, _newId) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.MasterValueSave, new[]
+                        {
+                            P("@Id", _id), P("@MasterType", _type), P("@Code", _code), P("@Name", _name), P("@SortOrder", _params.SortOrder),
+                            P("@IsDefault", _params.IsDefault), P("@IsActive", _params.IsActive), P("@ActorUserId", _actorUserId)
+                        }, _methodName, _id.HasValue ? "List value saved." : "List value added.", _ct);
+                        if (_functionReturn.Status == false)
+                        {
+                            _value = null;
+                        }
+                        else
+                        {
+                            (_reread, _after) = await ReadAsync((int)_newId, _methodName, _ct);
+                            EnsureRead(_reread);
+                            _saved = _after[0];
+                            await _auditFunctions.LogAsync(_actorUserId, (_id.HasValue ? ApplicationEnumeration.AuditAction.Update : ApplicationEnumeration.AuditAction.Create).ToString(),
+                                ApplicationEnumeration.ObjectType.MasterValue.ToString(), _saved.Id.ToString(), Snapshot(_existing), Snapshot(_saved), _ipAddress, _ct);
+                            if (!_id.HasValue) _functionReturn.HttpStatusCode = Constants.HttpStatusCodes.Created;
+                            _value = _saved;
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _value = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_value, _functionReturn);
         }
     }
 }

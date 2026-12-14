@@ -36,17 +36,19 @@ namespace SageAdminApi.AppFunctions
             string _methodName = "F:Status:GetStatus";
             IFunctionReturn _functionReturn = new FunctionReturn();
             ServiceStatus _serviceStatus = new ServiceStatus();
+            string _platformVersion = null;
+            bool _databaseOk = false;
             #endregion
 
             try
             {
-                string _platformVersion = (Environment.GetEnvironmentVariable(ApplicationConstants.Environment.PlatformVersionVariable) + string.Empty).Trim();
+                _platformVersion = (Environment.GetEnvironmentVariable(ApplicationConstants.Environment.PlatformVersionVariable) + string.Empty).Trim();
                 _serviceStatus.Host = Environment.MachineName;
                 _serviceStatus.Project = _project;
                 _serviceStatus.ProjectVersion = _projectVersion;
                 _serviceStatus.PlatformVersion = _platformVersion == string.Empty ? "N/A" : _platformVersion;
 
-                bool _databaseOk = await _databaseFunctions.PingAsync(_ct);
+                _databaseOk = await _databaseFunctions.PingAsync(_ct);
                 _serviceStatus.Database = _databaseOk ? "ok" : "unavailable";
                 if (!_databaseOk)
                 {
@@ -59,6 +61,7 @@ namespace SageAdminApi.AppFunctions
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
                 _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
             return (_serviceStatus, _functionReturn);
         }
     }

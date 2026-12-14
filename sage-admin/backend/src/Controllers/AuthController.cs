@@ -80,12 +80,16 @@ namespace SageAdminApi.Controllers
             try
             {
                 (AuthResult _result, IFunctionReturn _functionReturn) = await _authFunctions.LoginAsync(_params, ApplicationCommonFunctions.GetClientIp(HttpContext), UserAgent, _ct);
-                if (!_functionReturn.Status)
+                if (_functionReturn.Status == false)
                 {
                     return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
                 }
-                SetRefreshCookie(_result.RefreshToken, _result.RefreshTokenExpiresAtUtc);
-                return new OkObjectResult(_apiResponse.Success(_result.Response));
+                else
+                {
+                    //good return
+                    SetRefreshCookie(_result.RefreshToken, _result.RefreshTokenExpiresAtUtc);
+                    return new OkObjectResult(_apiResponse.Success(_result.Response));
+                }
             }
             catch (Exception ex)
             {
@@ -108,7 +112,7 @@ namespace SageAdminApi.Controllers
             try
             {
                 (AuthResult _result, IFunctionReturn _functionReturn) = await _authFunctions.RefreshAsync(RefreshCookie, ApplicationCommonFunctions.GetClientIp(HttpContext), UserAgent, _ct);
-                if (!_functionReturn.Status)
+                if (_functionReturn.Status == false)
                 {
                     ClearRefreshCookie();
                     return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
@@ -137,11 +141,15 @@ namespace SageAdminApi.Controllers
             {
                 IFunctionReturn _functionReturn = await _authFunctions.LogoutAsync(RefreshCookie, ApplicationCommonFunctions.GetClientIp(HttpContext), _ct);
                 ClearRefreshCookie();
-                if (!_functionReturn.Status)
+                if (_functionReturn.Status == false)
                 {
                     return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
                 }
-                return new OkObjectResult(_apiResponse.Success<object>(null, _functionReturn.Message[0]));
+                else
+                {
+                    //good return
+                    return new OkObjectResult(_apiResponse.Success<object>(null, _functionReturn.Message[0]));
+                }
             }
             catch (Exception ex)
             {
@@ -164,11 +172,15 @@ namespace SageAdminApi.Controllers
             try
             {
                 IFunctionReturn _functionReturn = await _authFunctions.ForgotPasswordAsync(_params?.Email, ApplicationCommonFunctions.GetClientIp(HttpContext), _ct);
-                if (!_functionReturn.Status)
+                if (_functionReturn.Status == false)
                 {
                     return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
                 }
-                return new OkObjectResult(_apiResponse.Success<object>(null, _functionReturn.Message[0]));
+                else
+                {
+                    //good return
+                    return new OkObjectResult(_apiResponse.Success<object>(null, _functionReturn.Message[0]));
+                }
             }
             catch (Exception ex)
             {
@@ -191,12 +203,16 @@ namespace SageAdminApi.Controllers
             try
             {
                 IFunctionReturn _functionReturn = await _authFunctions.ResetPasswordAsync(_params, ApplicationCommonFunctions.GetClientIp(HttpContext), _ct);
-                if (!_functionReturn.Status)
+                if (_functionReturn.Status == false)
                 {
                     return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
                 }
-                ClearRefreshCookie();
-                return new OkObjectResult(_apiResponse.Success<object>(null, _functionReturn.Message[0]));
+                else
+                {
+                    //good return
+                    ClearRefreshCookie();
+                    return new OkObjectResult(_apiResponse.Success<object>(null, _functionReturn.Message[0]));
+                }
             }
             catch (Exception ex)
             {
@@ -222,12 +238,16 @@ namespace SageAdminApi.Controllers
                     return Unauthorized();
                 }
                 IFunctionReturn _functionReturn = await _authFunctions.ChangePasswordAsync(_userId, _params, ApplicationCommonFunctions.GetClientIp(HttpContext), _ct);
-                if (!_functionReturn.Status)
+                if (_functionReturn.Status == false)
                 {
                     return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
                 }
-                ClearRefreshCookie();
-                return new OkObjectResult(_apiResponse.Success<object>(null, _functionReturn.Message[0]));
+                else
+                {
+                    //good return
+                    ClearRefreshCookie();
+                    return new OkObjectResult(_apiResponse.Success<object>(null, _functionReturn.Message[0]));
+                }
             }
             catch (Exception ex)
             {
@@ -253,11 +273,15 @@ namespace SageAdminApi.Controllers
                     return Unauthorized();
                 }
                 (CurrentUserResponse _user, IFunctionReturn _functionReturn) = await _authFunctions.GetCurrentUserAsync(_userId, _ct);
-                if (!_functionReturn.Status)
+                if (_functionReturn.Status == false)
                 {
                     return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
                 }
-                return new OkObjectResult(_apiResponse.Success(_user));
+                else
+                {
+                    //good return
+                    return new OkObjectResult(_apiResponse.Success(_user));
+                }
             }
             catch (Exception ex)
             {

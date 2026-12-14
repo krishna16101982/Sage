@@ -8,6 +8,8 @@ using SageAdminApi.Models;
 using SageAdminApi.Models.HttpPost;
 using SageCommonLib.AppFunctions.Interfaces;
 using SageCommonLib.Models.Interfaces;
+using System;
+using SageAdminApi.AppValidations;
 
 namespace SageAdminApi.Controllers
 {
@@ -31,16 +33,57 @@ namespace SageAdminApi.Controllers
         [HttpGet]
         public async Task<IActionResult> GetProfile(CancellationToken _ct)
         {
-            if (CurrentUserId is not { } _userId) return Unauthorized();
-            return await RunAsync<ProfileDto>("C:Profile:GetProfile", () => _adminUserFunctions.GetProfileAsync(_userId, _ct));
+            //*************************************************************
+            // Required Permission: signed-in admin
+            //*************************************************************
+            string _methodName = "C:Profile:GetProfile";
+            try
+            {
+                if (CurrentUserId is not { } _userId) return Unauthorized();
+                (ProfileDto _result, IFunctionReturn _functionReturn) = await _adminUserFunctions.GetProfileAsync(_userId, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
         }
 
         [HttpPut]
         public async Task<IActionResult> UpdateProfile([FromBody] HttpProfilePutParams _params, CancellationToken _ct)
         {
-            if (CurrentUserId is not { } _userId) return Unauthorized();
-            return await RunAsync<ProfileDto>("C:Profile:UpdateProfile",
-                async () => await _adminUserFunctions.UpdateProfileAsync(_userId, _params, await ActorIdAsync(_ct), ClientIp, _ct));
+            //*************************************************************
+            // Required Permission: signed-in admin
+            //*************************************************************
+            string _methodName = "C:Profile:UpdateProfile";
+            try
+            {
+                if (CurrentUserId is not { } _userId) return Unauthorized();
+                (ProfileDto _result, IFunctionReturn _functionReturn) = await _adminUserFunctions.UpdateProfileAsync(_userId, _params, await ActorIdAsync(_ct), ClientIp, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
         }
     }
 }

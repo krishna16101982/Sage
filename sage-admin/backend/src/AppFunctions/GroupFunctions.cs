@@ -167,88 +167,135 @@ namespace SageAdminApi.AppFunctions
         {
             #region Local Variables
             string _methodName = "F:Group:GetGroups";
+            PagedResult<GroupDto> _result = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            PaginationParams _paging = null;
+            string _status = null;
+            string _search = null;
+            SqlParameter _totalCount = null;
+            DataTable _dataTable = null;
             #endregion
+
             try
             {
                 _filter = _filter ?? new GroupFilter();
-                PaginationParams _paging = new Pagination().GetPagingParams(_filter, SortKeys, "name");
+                _paging = new Pagination().GetPagingParams(_filter, SortKeys, "name");
                 if (string.IsNullOrWhiteSpace(_filter.SortDirection)) _paging.SortDirection = "ASC";
 
-                string _status = _filter.Status == ApplicationDatabaseConstants.Status.Active || _filter.Status == ApplicationDatabaseConstants.Status.Inactive ? _filter.Status : null;
-                string _search = string.IsNullOrWhiteSpace(_filter.Search) ? null : "%" + _filter.Search.Trim().EscapeLike() + "%";
-                var _totalCount = IntOut("@TotalCount");
-                (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.GroupGetPaged, new[]
+                _status = _filter.Status == ApplicationDatabaseConstants.Status.Active || _filter.Status == ApplicationDatabaseConstants.Status.Inactive ? _filter.Status : null;
+                _search = string.IsNullOrWhiteSpace(_filter.Search) ? null : "%" + _filter.Search.Trim().EscapeLike() + "%";
+                _totalCount = IntOut("@TotalCount");
+                (_functionReturn, _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.GroupGetPaged, new[]
                 {
                     P("@Search", _search), P("@Status", _status), P("@SortBy", _paging.SortBy), P("@SortDirection", _paging.SortDirection),
                     P("@Offset", _paging.Offset), P("@PageSize", _paging.PageSize), _totalCount
                 }, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                return (new PagedResult<GroupDto>
+                if (_functionReturn.Status == false)
                 {
-                    Items = _dataTable.MapRows(MapGroup),
-                    Page = _paging.Page,
-                    PageSize = _paging.PageSize,
-                    TotalCount = OutInt(_totalCount)
-                }, _functionReturn);
+                    _result = null;
+                }
+                else
+                {
+                    _result = new PagedResult<GroupDto>
+                    {
+                        Items = _dataTable.MapRows(MapGroup),
+                        Page = _paging.Page,
+                        PageSize = _paging.PageSize,
+                        TotalCount = OutInt(_totalCount)
+                    };
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _result = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_result, _functionReturn);
         }
 
         public async Task<(GroupDetailDto group, IFunctionReturn functionReturn)> GetGroupAsync(Guid _id, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Group:GetGroup";
+            GroupDetailDto _group = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            #endregion
+
             try
             {
-                GroupDetailDto _group = await LoadDetailAsync(_id, _ct);
-                if (_group == null) return (null, ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.GroupNotFound, _methodName));
-                return (_group, new FunctionReturn { MethodName = _methodName });
+                _group = await LoadDetailAsync(_id, _ct);
+                if (_group == null)
+                {
+                    _group = null;
+                    _functionReturn = ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.GroupNotFound, _methodName);
+                }
+                else
+                {
+                    _functionReturn = new FunctionReturn { MethodName = _methodName };
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _group = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_group, _functionReturn);
         }
 
         public async Task<(GroupDto group, IFunctionReturn functionReturn)> CreateGroupAsync(HttpGroupPostParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
         {
             #region Local Variables
             string _methodName = "F:Group:CreateGroup";
-            IFunctionReturn _functionReturn;
-            Guid _id;
+            GroupDto _created = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            Guid _id = Guid.Empty;
+            bool _isDone = false;
             #endregion
+
             try
             {
                 _functionReturn = ApplicationValidationFunctions.ValidateGroup(_params?.Name, _params?.Code, _params?.Description, _methodName);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                // The procedure checks code and name and inserts under one lock; a duplicate comes back as a 409 with its message.
-                try
+                if (_functionReturn.Status == false)
                 {
-                    _id = await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.GroupCreate, new[]
+                    _created = null;
+                }
+                else
+                {
+                    // The procedure checks code and name and inserts under one lock; a duplicate comes back as a 409 with its message.
+                    try
                     {
-                        P("@Code", _params.Code.Trim()), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description)), P("@ActorUserId", _actorUserId)
-                    }, _ct);
-                }
-                catch (AppException ex)
-                {
-                    return (null, FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName));
-                }
+                        _id = await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.GroupCreate, new[]
+                        {
+                            P("@Code", _params.Code.Trim()), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description)), P("@ActorUserId", _actorUserId)
+                        }, _ct);
+                    }
+                    catch (AppException ex)
+                    {
+                        _created = null;
+                        _functionReturn = FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName);
+                        _isDone = true;
+                    }
 
-                GroupDto _created = await GetGroupRowAsync(_id, _ct);
-                await _auditFunctions.LogAsync(_actorUserId, ApplicationEnumeration.AuditAction.Create.ToString(), ApplicationEnumeration.ObjectType.PermissionGroup.ToString(), _id.ToString(), null, Snapshot(_created), _ipAddress, _ct);
-                return (_created, new FunctionReturn { MethodName = _methodName, HttpStatusCode = Constants.HttpStatusCodes.Created, Message = new List<string> { "Group created." } });
+                    if (_isDone == false)
+                    {
+                        _created = await GetGroupRowAsync(_id, _ct);
+                        await _auditFunctions.LogAsync(_actorUserId, ApplicationEnumeration.AuditAction.Create.ToString(), ApplicationEnumeration.ObjectType.PermissionGroup.ToString(), _id.ToString(), null, Snapshot(_created), _ipAddress, _ct);
+                        _functionReturn = new FunctionReturn { MethodName = _methodName, HttpStatusCode = Constants.HttpStatusCodes.Created, Message = new List<string> { "Group created." } };
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _created = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_created, _functionReturn);
         }
 
         public async Task<(GroupDto group, IFunctionReturn functionReturn)> UpdateGroupAsync(Guid _id, HttpGroupPutParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
@@ -256,35 +303,62 @@ namespace SageAdminApi.AppFunctions
             #region Local Variables
             string _methodName = "F:Group:UpdateGroup";
             IFunctionReturn _functionReturn;
+            GroupDto _group = null;
+            GroupDto _existing = null;
+            GroupDto _updated = null;
+            bool _statusChanged = false;
             #endregion
+
             try
             {
                 _functionReturn = ApplicationValidationFunctions.ValidateGroupUpdate(_params?.Name, _params?.Description, _params?.Status, _methodName);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                GroupDto _existing = await GetGroupRowAsync(_id, _ct);
-                if (_existing == null) return (null, ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.GroupNotFound, _methodName));
-                if (_existing.IsSystem && _params.Status != ApplicationDatabaseConstants.Status.Active)
-                    return (null, ApplicationCommonFunctions.BadRequest(ApplicationConstants.ValidationMessages.GroupSystemDeactivate, _methodName));
-
-                // When the status changes the procedure bumps every member's permission version.
-                (_functionReturn, _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.GroupUpdate, new[]
+                if (_functionReturn.Status == false)
                 {
-                    P("@PublicId", _id), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description)), P("@Status", _params.Status), P("@ActorUserId", _actorUserId)
-                }, _methodName, "Group updated.", _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                GroupDto _updated = await GetGroupRowAsync(_id, _ct);
-                bool _statusChanged = _existing.Status != _updated.Status;
-                await _auditFunctions.LogAsync(_actorUserId, (_statusChanged ? ApplicationEnumeration.AuditAction.StatusChange : ApplicationEnumeration.AuditAction.Update).ToString(),
-                    ApplicationEnumeration.ObjectType.PermissionGroup.ToString(), _id.ToString(), Snapshot(_existing), Snapshot(_updated), _ipAddress, _ct);
-                return (_updated, _functionReturn);
+                    _group = null;
+                }
+                else
+                {
+                    _existing = await GetGroupRowAsync(_id, _ct);
+                    if (_existing == null)
+                    {
+                        _group = null;
+                        _functionReturn = ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.GroupNotFound, _methodName);
+                    }
+                    else if (_existing.IsSystem && _params.Status != ApplicationDatabaseConstants.Status.Active)
+                    {
+                        _group = null;
+                        _functionReturn = ApplicationCommonFunctions.BadRequest(ApplicationConstants.ValidationMessages.GroupSystemDeactivate, _methodName);
+                    }
+                    else
+                    {
+                        // When the status changes the procedure bumps every member's permission version.
+                        (_functionReturn, _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.GroupUpdate, new[]
+                        {
+                            P("@PublicId", _id), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description)), P("@Status", _params.Status), P("@ActorUserId", _actorUserId)
+                        }, _methodName, "Group updated.", _ct);
+                        if (_functionReturn.Status == false)
+                        {
+                            _group = null;
+                        }
+                        else
+                        {
+                            _updated = await GetGroupRowAsync(_id, _ct);
+                            _statusChanged = _existing.Status != _updated.Status;
+                            await _auditFunctions.LogAsync(_actorUserId, (_statusChanged ? ApplicationEnumeration.AuditAction.StatusChange : ApplicationEnumeration.AuditAction.Update).ToString(),
+                                ApplicationEnumeration.ObjectType.PermissionGroup.ToString(), _id.ToString(), Snapshot(_existing), Snapshot(_updated), _ipAddress, _ct);
+                            _group = _updated;
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _group = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_group, _functionReturn);
         }
 
         public async Task<IFunctionReturn> DeleteGroupAsync(Guid _id, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
@@ -292,27 +366,44 @@ namespace SageAdminApi.AppFunctions
             #region Local Variables
             string _methodName = "F:Group:DeleteGroup";
             IFunctionReturn _functionReturn;
+            GroupDto _existing = null;
+            List<string> _codes = null;
             #endregion
+
             try
             {
-                GroupDto _existing = await GetGroupRowAsync(_id, _ct);
-                if (_existing == null) return ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.GroupNotFound, _methodName);
-                if (_existing.IsSystem) return ApplicationCommonFunctions.BadRequest(ApplicationConstants.ValidationMessages.GroupSystemDelete, _methodName);
-                List<string> _codes = await GetAssignedCodesAsync(_id, _ct);
+                _existing = await GetGroupRowAsync(_id, _ct);
+                if (_existing == null)
+                {
+                    _functionReturn = ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.GroupNotFound, _methodName);
+                }
+                else if (_existing.IsSystem)
+                {
+                    _functionReturn = ApplicationCommonFunctions.BadRequest(ApplicationConstants.ValidationMessages.GroupSystemDelete, _methodName);
+                }
+                else
+                {
+                    _codes = await GetAssignedCodesAsync(_id, _ct);
 
-                // The procedure refuses (409) while any user is assigned to the group.
-                (_functionReturn, _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.GroupDelete, new[] { P("@PublicId", _id) }, _methodName, "Group deleted.", _ct);
-                if (!_functionReturn.Status) return _functionReturn;
-
-                await _auditFunctions.LogAsync(_actorUserId, ApplicationEnumeration.AuditAction.Delete.ToString(), ApplicationEnumeration.ObjectType.PermissionGroup.ToString(), _id.ToString(),
-                    new { _existing.Code, _existing.Name, _existing.Description, _existing.Status, Permissions = _codes }, null, _ipAddress, _ct);
-                return _functionReturn;
+                    // The procedure refuses (409) while any user is assigned to the group.
+                    (_functionReturn, _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.GroupDelete, new[] { P("@PublicId", _id) }, _methodName, "Group deleted.", _ct);
+                    if (_functionReturn.Status == false)
+                    {
+                    }
+                    else
+                    {
+                        await _auditFunctions.LogAsync(_actorUserId, ApplicationEnumeration.AuditAction.Delete.ToString(), ApplicationEnumeration.ObjectType.PermissionGroup.ToString(), _id.ToString(),
+                            new { _existing.Code, _existing.Name, _existing.Description, _existing.Status, Permissions = _codes }, null, _ipAddress, _ct);
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return ApplicationCommonFunctions.SystemError(_methodName);
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return _functionReturn;
         }
 
         public async Task<(GroupDetailDto group, IFunctionReturn functionReturn)> SetGroupPermissionsAsync(Guid _id, HttpGroupPermissionsPutParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
@@ -320,34 +411,51 @@ namespace SageAdminApi.AppFunctions
             #region Local Variables
             string _methodName = "F:Group:SetPermissions";
             IFunctionReturn _functionReturn;
+            GroupDetailDto _group = null;
+            List<string> _before = null;
+            List<string> _after = null;
             #endregion
+
             try
             {
-                if (_params?.PermissionIds == null) return (null, ApplicationCommonFunctions.BadRequest(ApplicationConstants.ValidationMessages.PermissionIdsRequired, _methodName));
-
-                List<string> _before = await GetAssignedCodesAsync(_id, _ct);
-
-                // Replaces the whole set; the procedure validates the ids and bumps members' permission versions when anything changed.
-                (_functionReturn, _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.GroupSetPermissions, new[]
+                if (_params?.PermissionIds == null)
                 {
-                    P("@PublicId", _id), P("@PermissionIdsJson", JsonSerializer.Serialize(_params.PermissionIds.Distinct())), P("@ActorUserId", _actorUserId)
-                }, _methodName, "Group permissions saved.", _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                GroupDetailDto _group = await LoadDetailAsync(_id, _ct);
-                List<string> _after = _group.Modules.SelectMany(m => m.Permissions).Where(p => p.Assigned).Select(p => p.Code).OrderBy(c => c, StringComparer.Ordinal).ToList();
-                if (!_before.SequenceEqual(_after))
-                {
-                    await _auditFunctions.LogAsync(_actorUserId, ApplicationEnumeration.AuditAction.AssignPermissions.ToString(), ApplicationEnumeration.ObjectType.PermissionGroup.ToString(), _id.ToString(),
-                        new { Permissions = _before }, new { Permissions = _after, Added = _after.Except(_before).ToList(), Removed = _before.Except(_after).ToList() }, _ipAddress, _ct);
+                    _group = null;
+                    _functionReturn = ApplicationCommonFunctions.BadRequest(ApplicationConstants.ValidationMessages.PermissionIdsRequired, _methodName);
                 }
-                return (_group, _functionReturn);
+                else
+                {
+                    _before = await GetAssignedCodesAsync(_id, _ct);
+
+                    // Replaces the whole set; the procedure validates the ids and bumps members' permission versions when anything changed.
+                    (_functionReturn, _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.GroupSetPermissions, new[]
+                    {
+                        P("@PublicId", _id), P("@PermissionIdsJson", JsonSerializer.Serialize(_params.PermissionIds.Distinct())), P("@ActorUserId", _actorUserId)
+                    }, _methodName, "Group permissions saved.", _ct);
+                    if (_functionReturn.Status == false)
+                    {
+                        _group = null;
+                    }
+                    else
+                    {
+                        _group = await LoadDetailAsync(_id, _ct);
+                        _after = _group.Modules.SelectMany(m => m.Permissions).Where(p => p.Assigned).Select(p => p.Code).OrderBy(c => c, StringComparer.Ordinal).ToList();
+                        if (!_before.SequenceEqual(_after))
+                        {
+                            await _auditFunctions.LogAsync(_actorUserId, ApplicationEnumeration.AuditAction.AssignPermissions.ToString(), ApplicationEnumeration.ObjectType.PermissionGroup.ToString(), _id.ToString(),
+                                new { Permissions = _before }, new { Permissions = _after, Added = _after.Except(_before).ToList(), Removed = _before.Except(_after).ToList() }, _ipAddress, _ct);
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _group = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_group, _functionReturn);
         }
     }
 }

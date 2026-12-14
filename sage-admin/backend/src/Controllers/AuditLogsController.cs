@@ -30,19 +30,88 @@ namespace SageAdminApi.Controllers
         /// <summary>Newest first. Filters: search, entityType, action, actorType (admin|sales|system), actorId, from, to; paging.</summary>
         [HttpGet]
         [RequirePermission(PermissionConstants.AuditLogView)]
-        public Task<IActionResult> GetAuditLogs([FromQuery] AuditLogFilter _filter, CancellationToken _ct)
-            => RunAsync<PagedResult<AuditLogItem>>("C:AuditLogs:GetAuditLogs", () => _auditLogFunctions.GetAuditLogsAsync(_filter, _ct));
+        public async Task<IActionResult> GetAuditLogs([FromQuery] AuditLogFilter _filter, CancellationToken _ct)
+        {
+            //*************************************************************
+            // Required Permission: AuditLog.View
+            //*************************************************************
+            string _methodName = "C:AuditLogs:GetAuditLogs";
+            try
+            {
+                (PagedResult<AuditLogItem> _result, IFunctionReturn _functionReturn) = await _auditLogFunctions.GetAuditLogsAsync(_filter, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
+        }
 
         /// <summary>Entity types, actions and admin users that appear in the log, for the filters.</summary>
         [HttpGet("options")]
         [RequirePermission(PermissionConstants.AuditLogView)]
-        public Task<IActionResult> GetOptions(CancellationToken _ct)
-            => RunAsync<AuditLogOptions>("C:AuditLogs:GetOptions", () => _auditLogFunctions.GetOptionsAsync(_ct));
+        public async Task<IActionResult> GetOptions(CancellationToken _ct)
+        {
+            //*************************************************************
+            // Required Permission: AuditLog.View
+            //*************************************************************
+            string _methodName = "C:AuditLogs:GetOptions";
+            try
+            {
+                (AuditLogOptions _result, IFunctionReturn _functionReturn) = await _auditLogFunctions.GetOptionsAsync(_ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
+        }
 
         /// <summary>One entry with its old and new values.</summary>
         [HttpGet("{id:long}")]
         [RequirePermission(PermissionConstants.AuditLogView)]
-        public Task<IActionResult> GetAuditLog(long id, CancellationToken _ct)
-            => RunAsync<AuditLogDetail>("C:AuditLogs:GetAuditLog", () => _auditLogFunctions.GetAuditLogAsync(id, _ct));
+        public async Task<IActionResult> GetAuditLog(long id, CancellationToken _ct)
+        {
+            //*************************************************************
+            // Required Permission: AuditLog.View
+            //*************************************************************
+            string _methodName = "C:AuditLogs:GetAuditLog";
+            try
+            {
+                (AuditLogDetail _result, IFunctionReturn _functionReturn) = await _auditLogFunctions.GetAuditLogAsync(id, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
+        }
     }
 }

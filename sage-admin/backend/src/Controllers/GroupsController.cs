@@ -40,8 +40,15 @@ namespace SageAdminApi.Controllers
             try
             {
                 (PagedResult<GroupDto> _result, IFunctionReturn _functionReturn) = await _groupFunctions.GetGroupsAsync(_filter, _ct);
-                if (!_functionReturn.Status) return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
-                return new OkObjectResult(_apiResponse.Success(_result));
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return new OkObjectResult(_apiResponse.Success(_result));
+                }
             }
             catch (Exception ex)
             {
@@ -63,8 +70,15 @@ namespace SageAdminApi.Controllers
             try
             {
                 (GroupDetailDto _group, IFunctionReturn _functionReturn) = await _groupFunctions.GetGroupAsync(id, _ct);
-                if (!_functionReturn.Status) return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
-                return new OkObjectResult(_apiResponse.Success(_group));
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return new OkObjectResult(_apiResponse.Success(_group));
+                }
             }
             catch (Exception ex)
             {
@@ -85,8 +99,15 @@ namespace SageAdminApi.Controllers
             try
             {
                 (GroupDto _group, IFunctionReturn _functionReturn) = await _groupFunctions.CreateGroupAsync(_params, await ActorIdAsync(_ct), ClientIp, _ct);
-                if (!_functionReturn.Status) return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
-                return new ObjectResult(_apiResponse.Success(_group, "Group created.", Constants.HttpStatusCodes.Created)) { StatusCode = 201 };
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return new ObjectResult(_apiResponse.Success(_group, "Group created.", Constants.HttpStatusCodes.Created)) { StatusCode = 201 };
+                }
             }
             catch (Exception ex)
             {
@@ -108,8 +129,15 @@ namespace SageAdminApi.Controllers
             try
             {
                 (GroupDto _group, IFunctionReturn _functionReturn) = await _groupFunctions.UpdateGroupAsync(id, _params, await ActorIdAsync(_ct), ClientIp, _ct);
-                if (!_functionReturn.Status) return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
-                return new OkObjectResult(_apiResponse.Success(_group, "Group updated."));
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return new OkObjectResult(_apiResponse.Success(_group, "Group updated."));
+                }
             }
             catch (Exception ex)
             {
@@ -131,8 +159,15 @@ namespace SageAdminApi.Controllers
             try
             {
                 IFunctionReturn _functionReturn = await _groupFunctions.DeleteGroupAsync(id, await ActorIdAsync(_ct), ClientIp, _ct);
-                if (!_functionReturn.Status) return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
-                return new OkObjectResult(_apiResponse.Success<object>(null, "Group deleted."));
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return new OkObjectResult(_apiResponse.Success<object>(null, "Group deleted."));
+                }
             }
             catch (Exception ex)
             {
@@ -154,8 +189,15 @@ namespace SageAdminApi.Controllers
             try
             {
                 (GroupDetailDto _group, IFunctionReturn _functionReturn) = await _groupFunctions.SetGroupPermissionsAsync(id, _params, await ActorIdAsync(_ct), ClientIp, _ct);
-                if (!_functionReturn.Status) return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
-                return new OkObjectResult(_apiResponse.Success(_group, "Group permissions saved."));
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return new OkObjectResult(_apiResponse.Success(_group, "Group permissions saved."));
+                }
             }
             catch (Exception ex)
             {

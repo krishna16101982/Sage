@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using SageAdminApi.AppFunctions;
 using SageCommonLib.Models.Interfaces;
 using SageCommonLib.Models.Paging;
+using SageAdminApi.Models;
 
 namespace SageAdminApi.AppFunctions.Interfaces
 {

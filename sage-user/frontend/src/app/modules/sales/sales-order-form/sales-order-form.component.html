@@ -97,6 +97,7 @@
               </div>
             </header>
             <div class="card-body stack-sm">
+              @if (leadProductNote() && !product()) { <app-alert kind="error">{{ leadProductNote() }}</app-alert> }
               <div [class.form-grid-3]="moduleChoices().length === 0" [class.form-grid-4]="moduleChoices().length > 0">
                 <label class="field-label">Category
                   <select class="field" name="categoryId" [ngModel]="categoryId()" (ngModelChange)="chooseCategory($event)">

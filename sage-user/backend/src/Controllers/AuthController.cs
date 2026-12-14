@@ -53,16 +53,6 @@ namespace SageUserApi.Controllers
         private string ClientIp => ApplicationCommonFunctions.GetClientIp(HttpContext);
         private bool TryGetUserId(out Guid _id) => Guid.TryParse(User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out _id);
 
-        private async Task<IActionResult> RunAsync(string _methodName, Func<Task<IActionResult>> _action)
-        {
-            try { return await _action(); }
-            catch (Exception ex)
-            {
-                _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
-            }
-        }
-
         #endregion
 
         /// <summary>What the sign-in page shows: where the password is checked (AuthSettings:LoginSource) and whether Sage
@@ -80,82 +70,187 @@ namespace SageUserApi.Controllers
         [HttpPost("login")]
         [AllowAnonymous]
         [EnableRateLimiting(ApplicationConstants.Auth.RateLimitPolicy)]
-        public Task<IActionResult> Login([FromBody] HttpLoginPostParams _params, CancellationToken _ct) => RunAsync("C:Auth:Login", async () =>
+        public async Task<IActionResult> Login([FromBody] HttpLoginPostParams _params, CancellationToken _ct)
         {
-            (AuthResult _result, IFunctionReturn _fr) = await _authFunctions.LoginAsync(_params, ClientIp, UserAgent, _ct);
-            if (!_fr.Status) return ApplicationCommonFunctions.ErrorResult(_apiResponse, _fr);
-            SetRefreshCookie(_result);
-            return Ok(_apiResponse.Success(_result.Response));
-        });
+            //*************************************************************
+            // Required Permission: AllowAnonymous
+            //*************************************************************
+            string _methodName = "C:Auth:Login";
+            try
+            {
+                (AuthResult _result, IFunctionReturn _functionReturn) = await _authFunctions.LoginAsync(_params, ClientIp, UserAgent, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    SetRefreshCookie(_result);
+                    return Ok(_apiResponse.Success(_result.Response));
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
+        }
 
         /// <summary>Exchange the refresh cookie for a new access token; the refresh token is rotated.</summary>
         [HttpPost("refresh-token")]
         [AllowAnonymous]
         [EnableRateLimiting(ApplicationConstants.Auth.RateLimitPolicy)]
-        public Task<IActionResult> RefreshToken(CancellationToken _ct) => RunAsync("C:Auth:RefreshToken", async () =>
+        public async Task<IActionResult> RefreshToken(CancellationToken _ct)
         {
-            (AuthResult _result, IFunctionReturn _fr) = await _authFunctions.RefreshAsync(RefreshCookie, ClientIp, UserAgent, _ct);
-            if (!_fr.Status)
+            //*************************************************************
+            // Required Permission: AllowAnonymous
+            //*************************************************************
+            string _methodName = "C:Auth:RefreshToken";
+            try
             {
-                ClearRefreshCookie();
-                return ApplicationCommonFunctions.ErrorResult(_apiResponse, _fr);
+                (AuthResult _result, IFunctionReturn _functionReturn) = await _authFunctions.RefreshAsync(RefreshCookie, ClientIp, UserAgent, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    ClearRefreshCookie();
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                SetRefreshCookie(_result);
+                return Ok(_apiResponse.Success(_result.Response));
             }
-            SetRefreshCookie(_result);
-            return Ok(_apiResponse.Success(_result.Response));
-        });
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
+        }
 
         /// <summary>End this session (revokes the refresh-token family) and clear the cookie. Idempotent.</summary>
         [HttpPost("logout")]
         [AllowAnonymous]
-        public Task<IActionResult> Logout(CancellationToken _ct) => RunAsync("C:Auth:Logout", async () =>
+        public async Task<IActionResult> Logout(CancellationToken _ct)
         {
-            IFunctionReturn _fr = await _authFunctions.LogoutAsync(RefreshCookie, _ct);
-            ClearRefreshCookie();
-            return _fr.Status ? Ok(_apiResponse.Success<object>(null, _fr.Message[0])) : ApplicationCommonFunctions.ErrorResult(_apiResponse, _fr);
-        });
+            //*************************************************************
+            // Required Permission: AllowAnonymous
+            //*************************************************************
+            string _methodName = "C:Auth:Logout";
+            try
+            {
+                IFunctionReturn _functionReturn = await _authFunctions.LogoutAsync(RefreshCookie, _ct);
+                ClearRefreshCookie();
+                return _functionReturn.Status ? Ok(_apiResponse.Success<object>(null, _functionReturn.Message[0])) : ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
+        }
 
         /// <summary>Emails a one-time reset link. Always the same answer, so it does not reveal which emails have an account.</summary>
         [HttpPost("forgot-password")]
         [AllowAnonymous]
         [EnableRateLimiting(ApplicationConstants.Auth.RateLimitPolicy)]
-        public Task<IActionResult> ForgotPassword([FromBody] HttpForgotPasswordPostParams _params, CancellationToken _ct) => RunAsync("C:Auth:ForgotPassword", async () =>
+        public async Task<IActionResult> ForgotPassword([FromBody] HttpForgotPasswordPostParams _params, CancellationToken _ct)
         {
-            IFunctionReturn _fr = await _authFunctions.ForgotPasswordAsync(_params?.Email, ClientIp, _ct);
-            return _fr.Status ? Ok(_apiResponse.Success<object>(null, _fr.Message[0])) : ApplicationCommonFunctions.ErrorResult(_apiResponse, _fr);
-        });
+            //*************************************************************
+            // Required Permission: AllowAnonymous
+            //*************************************************************
+            string _methodName = "C:Auth:ForgotPassword";
+            try
+            {
+                IFunctionReturn _functionReturn = await _authFunctions.ForgotPasswordAsync(_params?.Email, ClientIp, _ct);
+                return _functionReturn.Status ? Ok(_apiResponse.Success<object>(null, _functionReturn.Message[0])) : ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
+        }
 
         /// <summary>Sets a new password from the emailed link (single use, 30 minutes). Every session ends.</summary>
         [HttpPost("reset-password")]
         [AllowAnonymous]
         [EnableRateLimiting(ApplicationConstants.Auth.RateLimitPolicy)]
-        public Task<IActionResult> ResetPassword([FromBody] HttpResetPasswordPostParams _params, CancellationToken _ct) => RunAsync("C:Auth:ResetPassword", async () =>
+        public async Task<IActionResult> ResetPassword([FromBody] HttpResetPasswordPostParams _params, CancellationToken _ct)
         {
-            IFunctionReturn _fr = await _authFunctions.ResetPasswordAsync(_params, ClientIp, _ct);
-            if (!_fr.Status) return ApplicationCommonFunctions.ErrorResult(_apiResponse, _fr);
-            ClearRefreshCookie();
-            return Ok(_apiResponse.Success<object>(null, _fr.Message[0]));
-        });
+            //*************************************************************
+            // Required Permission: AllowAnonymous
+            //*************************************************************
+            string _methodName = "C:Auth:ResetPassword";
+            try
+            {
+                IFunctionReturn _functionReturn = await _authFunctions.ResetPasswordAsync(_params, ClientIp, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    ClearRefreshCookie();
+                    return Ok(_apiResponse.Success<object>(null, _functionReturn.Message[0]));
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
+        }
 
         /// <summary>Change the signed-in sales user's password. Every session ends, so they sign in again.</summary>
         [HttpPost("change-password")]
         [Authorize]
-        public Task<IActionResult> ChangePassword([FromBody] HttpChangePasswordPostParams _params, CancellationToken _ct) => RunAsync("C:Auth:ChangePassword", async () =>
+        public async Task<IActionResult> ChangePassword([FromBody] HttpChangePasswordPostParams _params, CancellationToken _ct)
         {
-            if (!TryGetUserId(out Guid _id)) return Unauthorized();
-            IFunctionReturn _fr = await _authFunctions.ChangePasswordAsync(_id, _params, ClientIp, _ct);
-            if (!_fr.Status) return ApplicationCommonFunctions.ErrorResult(_apiResponse, _fr);
-            ClearRefreshCookie();
-            return Ok(_apiResponse.Success<object>(null, _fr.Message[0]));
-        });
+            //*************************************************************
+            // Required Permission: signed-in sales user
+            //*************************************************************
+            string _methodName = "C:Auth:ChangePassword";
+            try
+            {
+                if (!TryGetUserId(out Guid _id)) return Unauthorized();
+                IFunctionReturn _functionReturn = await _authFunctions.ChangePasswordAsync(_id, _params, ClientIp, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    ClearRefreshCookie();
+                    return Ok(_apiResponse.Success<object>(null, _functionReturn.Message[0]));
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
+        }
 
         /// <summary>The signed-in sales user (role, manager).</summary>
         [HttpGet("me")]
         [Authorize]
-        public Task<IActionResult> Me(CancellationToken _ct) => RunAsync("C:Auth:Me", async () =>
+        public async Task<IActionResult> Me(CancellationToken _ct)
         {
-            if (!TryGetUserId(out Guid _id)) return Unauthorized();
-            (CurrentSalesUserResponse _user, IFunctionReturn _fr) = await _authFunctions.GetCurrentUserAsync(_id, _ct);
-            return _fr.Status ? Ok(_apiResponse.Success(_user)) : ApplicationCommonFunctions.ErrorResult(_apiResponse, _fr);
-        });
+            //*************************************************************
+            // Required Permission: signed-in sales user
+            //*************************************************************
+            string _methodName = "C:Auth:Me";
+            try
+            {
+                if (!TryGetUserId(out Guid _id)) return Unauthorized();
+                (CurrentSalesUserResponse _user, IFunctionReturn _functionReturn) = await _authFunctions.GetCurrentUserAsync(_id, _ct);
+                return _functionReturn.Status ? Ok(_apiResponse.Success(_user)) : ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
+        }
     }
 }

@@ -51,103 +51,181 @@ namespace SageUserApi.AppFunctions
 
         public async Task<(SaleDto sale, IFunctionReturn functionReturn)> SetStatusAsync(Guid _saleId, HttpQuotationStatusParams _params, SalesUserContext _user, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Quotation:SetStatus";
+            SaleDto _sale = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            string _status = null;
+            string _comment = null;
+            string _message = null;
+            bool _isDone = false;
+            #endregion
+
             try
             {
-                string _status = Array.Find(Decisions, d => string.Equals(d, _params?.Status?.Trim(), StringComparison.OrdinalIgnoreCase));
-                if (_status == null) return (null, Invalid("Choose Approved or Rejected.", _methodName));
-                string _comment = Clean(_params.Comment);
-                if (_comment != null && _comment.Length > MaxCommentLength) return (null, Invalid($"A comment must be {MaxCommentLength} characters or fewer.", _methodName));
-
-                try
+                _status = Array.Find(Decisions, d => string.Equals(d, _params?.Status?.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (_status == null)
                 {
-                    await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.QuotationSetStatus, new[]
+                    _sale = null;
+                    _functionReturn = Invalid("Choose Approved or Rejected.", _methodName);
+                }
+                else
+                {
+                    _comment = Clean(_params.Comment);
+                    if (_comment != null && _comment.Length > MaxCommentLength)
                     {
-                        P("@SalePublicId", _saleId), P("@Status", _status), P("@ActorSalesUserId", _user.Id), P("@Comment", _comment)
-                    }, _ct);
-                }
-                catch (AppException ex)
-                {
-                    return (null, FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName));
-                }
+                        _sale = null;
+                        _functionReturn = Invalid($"A comment must be {MaxCommentLength} characters or fewer.", _methodName);
+                    }
+                    else
+                    {
+                        try
+                        {
+                            await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.QuotationSetStatus, new[]
+                            {
+                                P("@SalePublicId", _saleId), P("@Status", _status), P("@ActorSalesUserId", _user.Id), P("@Comment", _comment)
+                            }, _ct);
+                        }
+                        catch (AppException ex)
+                        {
+                            _sale = null;
+                            _functionReturn = FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName);
+                            _isDone = true;
+                        }
 
-                (SaleDto _sale, IFunctionReturn _functionReturn) = await _saleFunctions.GetSaleAsync(_saleId, _user, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-                await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, _status == "Approved" ? "ApproveQuotation" : "RejectQuotation", "Sale", _saleId, _user,
-                    new { _sale.QuoteNumber, OrderNumber = _status == "Approved" ? _sale.SaleNumber : null, Comment = _comment }, _ipAddress, _ct);
-                string _message = _status == "Approved" ? $"Quotation approved. It is now order {_sale.SaleNumber} in Order forms." : "Quotation rejected.";
-                return (_sale, new FunctionReturn { MethodName = _methodName, Message = new List<string> { _message } });
+                        if (_isDone == false)
+                        {
+                            (_sale, _functionReturn) = await _saleFunctions.GetSaleAsync(_saleId, _user, _ct);
+                            if (_functionReturn.Status == false)
+                            {
+                                _sale = null;
+                            }
+                            else
+                            {
+                                await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, _status == "Approved" ? "ApproveQuotation" : "RejectQuotation", "Sale", _saleId, _user,
+                                    new { _sale.QuoteNumber, OrderNumber = _status == "Approved" ? _sale.SaleNumber : null, Comment = _comment }, _ipAddress, _ct);
+                                _message = _status == "Approved" ? $"Quotation approved. It is now order {_sale.SaleNumber} in Order forms." : "Quotation rejected.";
+                                _functionReturn = new FunctionReturn { MethodName = _methodName, Message = new List<string> { _message } };
+                            }
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _sale = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_sale, _functionReturn);
         }
 
         public async Task<(QuotationUpdateDto comment, IFunctionReturn functionReturn)> AddCommentAsync(Guid _saleId, HttpQuotationCommentParams _params, SalesUserContext _user, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Quotation:AddComment";
+            QuotationUpdateDto _returnComment = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            string _comment = null;
+            long _id = 0;
+            bool _isDone = false;
+            #endregion
+
             try
             {
-                string _comment = Clean(_params?.Comment);
-                if (_comment == null) return (null, Invalid("Write a comment.", _methodName));
-                if (_comment.Length > MaxCommentLength) return (null, Invalid($"A comment must be {MaxCommentLength} characters or fewer.", _methodName));
-
-                long _id;
-                try
+                _comment = Clean(_params?.Comment);
+                if (_comment == null)
                 {
-                    _id = await _databaseFunctions.ExecuteProcedureScalarAsync<long>(SP.QuotationCommentAdd, new[]
+                    _returnComment = null;
+                    _functionReturn = Invalid("Write a comment.", _methodName);
+                }
+                else if (_comment.Length > MaxCommentLength)
+                {
+                    _returnComment = null;
+                    _functionReturn = Invalid($"A comment must be {MaxCommentLength} characters or fewer.", _methodName);
+                }
+                else
+                {
+                    try
                     {
-                        P("@SalePublicId", _saleId), P("@ActorSalesUserId", _user.Id), P("@Comment", _comment)
-                    }, _ct);
+                        _id = await _databaseFunctions.ExecuteProcedureScalarAsync<long>(SP.QuotationCommentAdd, new[]
+                        {
+                            P("@SalePublicId", _saleId), P("@ActorSalesUserId", _user.Id), P("@Comment", _comment)
+                        }, _ct);
+                    }
+                    catch (AppException ex)
+                    {
+                        _returnComment = null;
+                        _functionReturn = FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName);
+                        _isDone = true;
+                    }
+                    if (_isDone == false)
+                    {
+                        await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "CommentQuotation", "Sale", _saleId, _user, new { CommentId = _id, Comment = _comment }, _ipAddress, _ct);
+                        _returnComment = new QuotationUpdateDto { Id = _id, Kind = "Comment", NewValue = _comment, ById = _user.PublicId, ByName = _user.Name, CreatedAtUtc = DateTime.UtcNow };
+                        _functionReturn = new FunctionReturn { MethodName = _methodName, HttpStatusCode = Constants.HttpStatusCodes.Created, Message = new List<string> { "Comment posted." } };
+                    }
                 }
-                catch (AppException ex)
-                {
-                    return (null, FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName));
-                }
-                await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "CommentQuotation", "Sale", _saleId, _user, new { CommentId = _id, Comment = _comment }, _ipAddress, _ct);
-                return (new QuotationUpdateDto { Id = _id, Kind = "Comment", NewValue = _comment, ById = _user.PublicId, ByName = _user.Name, CreatedAtUtc = DateTime.UtcNow },
-                    new FunctionReturn { MethodName = _methodName, HttpStatusCode = Constants.HttpStatusCodes.Created, Message = new List<string> { "Comment posted." } });
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _returnComment = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_returnComment, _functionReturn);
         }
 
         public async Task<(PagedResult<QuotationUpdateDto> result, IFunctionReturn functionReturn)> GetUpdatesAsync(Guid _saleId, string _kind, HttpPaging _paging, SalesUserContext _user, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Quotation:GetUpdates";
+            PagedResult<QuotationUpdateDto> _result = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            PaginationParams _p = null;
+            Microsoft.Data.SqlClient.SqlParameter _totalCount = null;
+            DataTable _dataTable = null;
+            #endregion
+
             try
             {
-                PaginationParams _p = new Pagination().GetPagingParams(_paging ?? new HttpPaging(), new[] { "newest" }, "newest");
-                var _totalCount = IntOut("@TotalCount");
-                (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.QuotationUpdateGetPaged, new[]
+                _p = new Pagination().GetPagingParams(_paging ?? new HttpPaging(), new[] { "newest" }, "newest");
+                _totalCount = IntOut("@TotalCount");
+                (_functionReturn, _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.QuotationUpdateGetPaged, new[]
                 {
                     P("@SalePublicId", _saleId), P("@ActorSalesUserId", _user.Id),
                     P("@Kind", string.Equals(_kind, "Comment", StringComparison.OrdinalIgnoreCase) ? "Comment" : null),
                     P("@Offset", _p.Offset), P("@PageSize", _p.PageSize), _totalCount
                 }, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-                return (new PagedResult<QuotationUpdateDto>
+                if (_functionReturn.Status == false)
                 {
-                    Items = _dataTable.MapRows(_row => new QuotationUpdateDto
+                    _result = null;
+                }
+                else
+                {
+                    _result = new PagedResult<QuotationUpdateDto>
                     {
-                        Id = _row.GetLong("Id"), Kind = _row.GetText("Kind"), OldValue = _row.GetText("OldValue"), NewValue = _row.GetText("NewValue"),
-                        Note = _row.GetText("Note"), ById = _row.GetGuid("ByPublicId"), ByName = _row.GetText("ByName"), CreatedAtUtc = _row.GetUtc("CreatedAtUtc")
-                    }),
-                    Page = _p.Page,
-                    PageSize = _p.PageSize,
-                    TotalCount = OutInt(_totalCount)
-                }, _functionReturn);
+                        Items = _dataTable.MapRows(_row => new QuotationUpdateDto
+                        {
+                            Id = _row.GetLong("Id"), Kind = _row.GetText("Kind"), OldValue = _row.GetText("OldValue"), NewValue = _row.GetText("NewValue"),
+                            Note = _row.GetText("Note"), ById = _row.GetGuid("ByPublicId"), ByName = _row.GetText("ByName"), CreatedAtUtc = _row.GetUtc("CreatedAtUtc")
+                        }),
+                        Page = _p.Page,
+                        PageSize = _p.PageSize,
+                        TotalCount = OutInt(_totalCount)
+                    };
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _result = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_result, _functionReturn);
         }
     }
 }

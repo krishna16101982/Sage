@@ -73,46 +73,72 @@ namespace SageAdminApi.AppFunctions
 
         public async Task<(PagedResult<AuditLogItem> result, IFunctionReturn functionReturn)> GetAuditLogsAsync(AuditLogFilter _filter, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:AuditLog:GetAuditLogs";
+            PagedResult<AuditLogItem> _result = null;
+            IFunctionReturn _functionReturn = new SageCommonLib.Models.FunctionReturn();
+            PaginationParams _paging = null;
+            string _actorType = null;
+            string _search = null;
+            Microsoft.Data.SqlClient.SqlParameter _totalCount = null;
+            DataTable _dataTable = null;
+            #endregion
+
             try
             {
                 _filter ??= new AuditLogFilter();
-                PaginationParams _paging = new Pagination().GetPagingParams(_filter, new[] { "createdAtUtc" }, "createdAtUtc");
+                _paging = new Pagination().GetPagingParams(_filter, new[] { "createdAtUtc" }, "createdAtUtc");
                 if (_filter.PageSize <= 0) _paging.PageSize = 50;
-                string _actorType = _filter.ActorType == "admin" || _filter.ActorType == "sales" || _filter.ActorType == "system" ? _filter.ActorType : null;
-                string _search = string.IsNullOrWhiteSpace(_filter.Search) ? null : "%" + _filter.Search.Trim().EscapeLike() + "%";
-                var _totalCount = IntOut("@TotalCount");
+                _actorType = _filter.ActorType == "admin" || _filter.ActorType == "sales" || _filter.ActorType == "system" ? _filter.ActorType : null;
+                _search = string.IsNullOrWhiteSpace(_filter.Search) ? null : "%" + _filter.Search.Trim().EscapeLike() + "%";
+                _totalCount = IntOut("@TotalCount");
 
-                (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.AuditLogGetPaged, new[]
+                (_functionReturn, _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.AuditLogGetPaged, new[]
                 {
                     P("@Search", _search), P("@EntityType", _filter.EntityType.NullIfWhiteSpace()), P("@Action", _filter.Action.NullIfWhiteSpace()),
                     P("@ActorType", _actorType), P("@ActorPublicId", _filter.ActorId), Date("@From", _filter.From), Date("@To", _filter.To),
                     P("@SortDirection", _paging.SortDirection), P("@Offset", _paging.Offset), P("@PageSize", _paging.PageSize), _totalCount
                 }, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                return (new PagedResult<AuditLogItem>
+                if (_functionReturn.Status == false)
                 {
-                    Items = _dataTable.MapRows(_row => Fill(_row, new AuditLogItem())),
-                    Page = _paging.Page,
-                    PageSize = _paging.PageSize,
-                    TotalCount = OutInt(_totalCount)
-                }, _functionReturn);
+                    _result = null;
+                }
+                else
+                {
+                    _result = new PagedResult<AuditLogItem>
+                    {
+                        Items = _dataTable.MapRows(_row => Fill(_row, new AuditLogItem())),
+                        Page = _paging.Page,
+                        PageSize = _paging.PageSize,
+                        TotalCount = OutInt(_totalCount)
+                    };
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _result = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_result, _functionReturn);
         }
 
         public async Task<(AuditLogDetail entry, IFunctionReturn functionReturn)> GetAuditLogAsync(long _id, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:AuditLog:GetAuditLog";
+            AuditLogDetail _entry = null;
+            IFunctionReturn _functionReturn = new SageCommonLib.Models.FunctionReturn();
+            StringBuilder _sqlQuery = null;
+            DataTable _dataTable = null;
+            DataRow _row = null;
+            #endregion
+
             try
             {
                 // Same column names as dbo.usp_AuditLog_GetPaged, plus the before / after values.
-                StringBuilder _sqlQuery = new StringBuilder();
+                _sqlQuery = new StringBuilder();
                 _sqlQuery.Append(" SELECT a.Id, a.CreatedAtUtc, ");
                 _sqlQuery.Append("        CASE WHEN a.ActorUserId IS NOT NULL THEN 'admin' ");
                 _sqlQuery.Append("             WHEN ISJSON(a.NewValues) = 1 AND JSON_VALUE(a.NewValues, '$.By') = 'SalesUser' THEN 'sales' ");
@@ -127,59 +153,103 @@ namespace SageAdminApi.AppFunctions
                 _sqlQuery.Append(" LEFT JOIN dbo.AdminUsers u ON u.Id = a.ActorUserId ");
                 _sqlQuery.Append(" WHERE a.Id = @id ");
 
-                (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
+                (_functionReturn, _dataTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
                     _sqlQuery.ToString(), new[] { P("@id", _id) }, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                DataRow _row = _dataTable.FirstRow();
-                if (_row == null) return (null, ApplicationCommonFunctions.NotFound("Audit entry not found.", _methodName));
-
-                AuditLogDetail _entry = Fill(_row, new AuditLogDetail());
-                _entry.OldValues = Json(_row, "OldValues");
-                _entry.NewValues = Json(_row, "NewValues");
-                return (_entry, _functionReturn);
+                if (_functionReturn.Status == false)
+                {
+                    _entry = null;
+                }
+                else
+                {
+                    _row = _dataTable.FirstRow();
+                    if (_row == null)
+                    {
+                        _entry = null;
+                        _functionReturn = ApplicationCommonFunctions.NotFound("Audit entry not found.", _methodName);
+                    }
+                    else
+                    {
+                        _entry = Fill(_row, new AuditLogDetail());
+                        _entry.OldValues = Json(_row, "OldValues");
+                        _entry.NewValues = Json(_row, "NewValues");
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _entry = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_entry, _functionReturn);
         }
 
         public async Task<(AuditLogOptions options, IFunctionReturn functionReturn)> GetOptionsAsync(CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:AuditLog:GetOptions";
+            AuditLogOptions _options = null;
+            IFunctionReturn _functionReturn = new SageCommonLib.Models.FunctionReturn();
+            IFunctionReturn _typesReturn = null;
+            DataTable _types = null;
+            IFunctionReturn _actionsReturn = null;
+            DataTable _actions = null;
+            StringBuilder _sqlQuery = null;
+            DataTable _admins = null;
+            #endregion
+
             try
             {
                 // Three small lists for the filters, in one round trip each.
-                (IFunctionReturn _typesReturn, DataTable _types) = await _databaseFunctions.ExecuteSelectDataTableAsync(
+                (_typesReturn, _types) = await _databaseFunctions.ExecuteSelectDataTableAsync(
                     " SELECT DISTINCT EntityType FROM dbo.AuditLogs ORDER BY EntityType ", null, _methodName, _ct);
-                if (!_typesReturn.Status) return (null, _typesReturn);
-
-                (IFunctionReturn _actionsReturn, DataTable _actions) = await _databaseFunctions.ExecuteSelectDataTableAsync(
-                    " SELECT DISTINCT Action FROM dbo.AuditLogs ORDER BY Action ", null, _methodName, _ct);
-                if (!_actionsReturn.Status) return (null, _actionsReturn);
-
-                StringBuilder _sqlQuery = new StringBuilder();
-                _sqlQuery.Append(" SELECT u.PublicId, CONCAT(u.FirstName, N' ', u.LastName) AS Name ");
-                _sqlQuery.Append(" FROM dbo.AdminUsers u ");
-                _sqlQuery.Append(" WHERE EXISTS (SELECT 1 FROM dbo.AuditLogs a WHERE a.ActorUserId = u.Id) ");
-                _sqlQuery.Append(" ORDER BY u.FirstName, u.LastName ");
-                (IFunctionReturn _functionReturn, DataTable _admins) = await _databaseFunctions.ExecuteSelectDataTableAsync(_sqlQuery.ToString(), null, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                return (new AuditLogOptions
+                if (_typesReturn.Status == false)
                 {
-                    EntityTypes = _types.MapRows(_row => _row.GetText("EntityType")),
-                    Actions = _actions.MapRows(_row => _row.GetText("Action")),
-                    Admins = _admins.MapRows(_row => new AuditActorOption { Id = _row.GetGuid("PublicId"), Name = _row.GetText("Name") })
-                }, _functionReturn);
+                    _options = null;
+                    _functionReturn = _typesReturn;
+                }
+                else
+                {
+                    (_actionsReturn, _actions) = await _databaseFunctions.ExecuteSelectDataTableAsync(
+                        " SELECT DISTINCT Action FROM dbo.AuditLogs ORDER BY Action ", null, _methodName, _ct);
+                    if (_actionsReturn.Status == false)
+                    {
+                        _options = null;
+                        _functionReturn = _actionsReturn;
+                    }
+                    else
+                    {
+                        _sqlQuery = new StringBuilder();
+                        _sqlQuery.Append(" SELECT u.PublicId, CONCAT(u.FirstName, N' ', u.LastName) AS Name ");
+                        _sqlQuery.Append(" FROM dbo.AdminUsers u ");
+                        _sqlQuery.Append(" WHERE EXISTS (SELECT 1 FROM dbo.AuditLogs a WHERE a.ActorUserId = u.Id) ");
+                        _sqlQuery.Append(" ORDER BY u.FirstName, u.LastName ");
+                        (_functionReturn, _admins) = await _databaseFunctions.ExecuteSelectDataTableAsync(_sqlQuery.ToString(), null, _methodName, _ct);
+                        if (_functionReturn.Status == false)
+                        {
+                            _options = null;
+                        }
+                        else
+                        {
+                            _options = new AuditLogOptions
+                            {
+                                EntityTypes = _types.MapRows(_row => _row.GetText("EntityType")),
+                                Actions = _actions.MapRows(_row => _row.GetText("Action")),
+                                Admins = _admins.MapRows(_row => new AuditActorOption { Id = _row.GetGuid("PublicId"), Name = _row.GetText("Name") })
+                            };
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _options = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_options, _functionReturn);
         }
     }
 }

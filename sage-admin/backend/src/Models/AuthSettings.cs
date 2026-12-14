@@ -1,11 +1,12 @@
 using SageCommonLib.Globals;
+using SageAdminApi.Models.Interfaces;
 
 namespace SageAdminApi.Models
 {
     /// <summary>
     /// Bound from the "AuthSettings" configuration section.
     /// </summary>
-    public class AuthSettings
+    public class AuthSettings : IAuthSettings
     {
         public const string SectionName = "AuthSettings";
 

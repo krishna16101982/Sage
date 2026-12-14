@@ -96,76 +96,140 @@ namespace SageAdminApi.AppFunctions
 
         public async Task<(List<LeadList> lists, IFunctionReturn functionReturn)> GetListsAsync(CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:LeadList:GetLists";
+            List<LeadList> _lists = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            List<LeadListValueDto> _values = null;
+            IFunctionReturn _readCategories = null;
+            DataTable _categories = null;
+            List<LeadListCategory> _categoryList = null;
+            #endregion
+
             try
             {
-                (IFunctionReturn _functionReturn, List<LeadListValueDto> _values) = await ReadAsync(null, null, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-                // The product categories, for the Products list's category drop-down.
-                (IFunctionReturn _readCategories, DataTable _categories) = await _databaseFunctions.ExecuteSelectDataTableAsync(
-                    " SELECT Id, Name, IsActive FROM dbo.ProductCategories ORDER BY SortOrder, Name ", null, _methodName, _ct);
-                EnsureRead(_readCategories);
-                List<LeadListCategory> _categoryList = _categories.MapRows(_row => new LeadListCategory
+                (_functionReturn, _values) = await ReadAsync(null, null, _methodName, _ct);
+                if (_functionReturn.Status == false)
                 {
-                    Id = _row.GetLong("Id"), Name = _row.GetText("Name"), IsActive = _row.GetBool("IsActive")
-                });
-                return (Lists.Select(l => new LeadList
+                    _lists = null;
+                }
+                else
                 {
-                    List = l.List, Label = l.Label, Values = _values.Where(v => v.List == l.List).ToList(),
-                    Categories = l.List == "Product" ? _categoryList : null
-                }).ToList(), _functionReturn);
+                    // The product categories, for the Products list's category drop-down.
+                    (_readCategories, _categories) = await _databaseFunctions.ExecuteSelectDataTableAsync(
+                        " SELECT Id, Name, IsActive FROM dbo.ProductCategories ORDER BY SortOrder, Name ", null, _methodName, _ct);
+                    EnsureRead(_readCategories);
+                    _categoryList = _categories.MapRows(_row => new LeadListCategory
+                    {
+                        Id = _row.GetLong("Id"), Name = _row.GetText("Name"), IsActive = _row.GetBool("IsActive")
+                    });
+                    _lists = Lists.Select(l => new LeadList
+                    {
+                        List = l.List, Label = l.Label, Values = _values.Where(v => v.List == l.List).ToList(),
+                        Categories = l.List == "Product" ? _categoryList : null
+                    }).ToList();
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _lists = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_lists, _functionReturn);
         }
 
         public async Task<(LeadListValueDto value, IFunctionReturn functionReturn)> SaveAsync(int? _id, HttpLeadListValuePostParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = _id.HasValue ? "F:LeadList:Update" : "F:LeadList:Create";
+            LeadListValueDto _value = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            string _list = null;
+            string _name = null;
+            List<string> _errors = null;
+            LeadListValueDto _existing = null;
+            IFunctionReturn _read = null;
+            List<LeadListValueDto> _found = null;
+            long _newId = 0;
+            IFunctionReturn _reread = null;
+            List<LeadListValueDto> _after = null;
+            LeadListValueDto _saved = null;
+            bool _isDone = false;
+            #endregion
+
             try
             {
                 _params ??= new HttpLeadListValuePostParams();
-                string _list = _params.List?.Trim();
-                string _name = Clean(_params.Name);
-                var _errors = new List<string>();
+                _list = _params.List?.Trim();
+                _name = Clean(_params.Name);
+                _errors = new List<string>();
                 if (!Lists.Any(l => l.List == _list)) _errors.Add("Choose a list.");
                 if (string.IsNullOrEmpty(_name) || _name.Length > 100) _errors.Add("Name is required (up to 100 characters).");
                 if (_params.SortOrder < 0 || _params.SortOrder > 10000) _errors.Add("Order must be between 0 and 10000.");
-                if (_errors.Count > 0) return (null, Invalid(_errors, _methodName));
-
-                LeadListValueDto _existing = null;
-                if (_id.HasValue)
+                if (_errors.Count > 0)
                 {
-                    (IFunctionReturn _read, List<LeadListValueDto> _found) = await ReadAsync(_list, _id, _methodName, _ct);
-                    if (!_read.Status) return (null, _read);
-                    _existing = _found.FirstOrDefault();
-                    if (_existing == null) return (null, ApplicationCommonFunctions.NotFound("List value not found.", _methodName));
+                    _value = null;
+                    _functionReturn = Invalid(_errors, _methodName);
                 }
-
-                (IFunctionReturn _functionReturn, long _newId) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.LeadListValueSave, new[]
+                else
                 {
-                    P("@List", _list), P("@Id", _id), P("@Name", _name), P("@SortOrder", _params.SortOrder),
-                    P("@IsActive", _params.IsActive), P("@ActorUserId", _actorUserId),
-                    P("@CategoryId", _list == "Product" && _params.CategoryId > 0 ? _params.CategoryId : null)
-                }, _methodName, _id.HasValue ? "List value saved." : "List value added.", _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
+                    _existing = null;
+                    if (_id.HasValue)
+                    {
+                        (_read, _found) = await ReadAsync(_list, _id, _methodName, _ct);
+                        if (_read.Status == false)
+                        {
+                            _value = null;
+                            _functionReturn = _read;
+                            _isDone = true;
+                        }
+                        else
+                        {
+                            _existing = _found.FirstOrDefault();
+                            if (_existing == null)
+                            {
+                                _value = null;
+                                _functionReturn = ApplicationCommonFunctions.NotFound("List value not found.", _methodName);
+                                _isDone = true;
+                            }
+                        }
+                    }
 
-                (IFunctionReturn _reread, List<LeadListValueDto> _after) = await ReadAsync(_list, (int)_newId, _methodName, _ct);
-                EnsureRead(_reread);
-                LeadListValueDto _saved = _after[0];
-                await _auditFunctions.LogAsync(_actorUserId, (_id.HasValue ? ApplicationEnumeration.AuditAction.Update : ApplicationEnumeration.AuditAction.Create).ToString(),
-                    ApplicationEnumeration.ObjectType.LeadListValue.ToString(), $"{_saved.List}:{_saved.Id}", Snapshot(_existing), Snapshot(_saved), _ipAddress, _ct);
-                if (!_id.HasValue) _functionReturn.HttpStatusCode = Constants.HttpStatusCodes.Created;
-                return (_saved, _functionReturn);
+                    if (_isDone == false)
+                    {
+                        (_functionReturn, _newId) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.LeadListValueSave, new[]
+                        {
+                            P("@List", _list), P("@Id", _id), P("@Name", _name), P("@SortOrder", _params.SortOrder),
+                            P("@IsActive", _params.IsActive), P("@ActorUserId", _actorUserId),
+                            P("@CategoryId", _list == "Product" && _params.CategoryId > 0 ? _params.CategoryId : null)
+                        }, _methodName, _id.HasValue ? "List value saved." : "List value added.", _ct);
+                        if (_functionReturn.Status == false)
+                        {
+                            _value = null;
+                        }
+                        else
+                        {
+                            (_reread, _after) = await ReadAsync(_list, (int)_newId, _methodName, _ct);
+                            EnsureRead(_reread);
+                            _saved = _after[0];
+                            await _auditFunctions.LogAsync(_actorUserId, (_id.HasValue ? ApplicationEnumeration.AuditAction.Update : ApplicationEnumeration.AuditAction.Create).ToString(),
+                                ApplicationEnumeration.ObjectType.LeadListValue.ToString(), $"{_saved.List}:{_saved.Id}", Snapshot(_existing), Snapshot(_saved), _ipAddress, _ct);
+                            if (!_id.HasValue) _functionReturn.HttpStatusCode = Constants.HttpStatusCodes.Created;
+                            _value = _saved;
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _value = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_value, _functionReturn);
         }
     }
 }

@@ -127,59 +127,87 @@ namespace SageUserApi.AppFunctions
 
         public async Task<(OrderFormOptions options, IFunctionReturn functionReturn)> GetOptionsAsync(CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:OrderForm:GetOptions";
+            OrderFormOptions _options = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            StringBuilder _sqlQuery = null;
+            DataTable _masters = null;
+            DataTable _settings = null;
+            SalesRules _rules = null;
+            DataTable _tracking = null;
+            #endregion
+
             try
             {
                 // The four lists (active values, in order).
-                StringBuilder _sqlQuery = new StringBuilder();
+                _sqlQuery = new StringBuilder();
                 _sqlQuery.Append(" SELECT Id, MasterType, Code, Name, IsDefault FROM dbo.MasterValues ");
                 _sqlQuery.Append(" WHERE IsActive = 1 ");
                 _sqlQuery.Append(" ORDER BY MasterType, SortOrder, Name ");
-                (IFunctionReturn _functionReturn, DataTable _masters) = await _databaseFunctions.ExecuteSelectDataTableAsync(_sqlQuery.ToString(), null, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                // Its two number settings.
-                _sqlQuery = new StringBuilder();
-                _sqlQuery.Append(" SELECT SettingKey, SettingValue FROM dbo.Settings ");
-                _sqlQuery.Append(" WHERE SettingKey IN ('Sales.DefaultGstPercent', 'Sales.MaxFreeMonths') OR SettingKey LIKE 'OrderForm.%' ");
-                (_functionReturn, DataTable _settings) = await _databaseFunctions.ExecuteSelectDataTableAsync(_sqlQuery.ToString(), null, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                SalesRules _rules = await _catalogFunctions.GetSalesRulesAsync(_ct);
-                var _options = new OrderFormOptions
+                (_functionReturn, _masters) = await _databaseFunctions.ExecuteSelectDataTableAsync(_sqlQuery.ToString(), null, _methodName, _ct);
+                if (_functionReturn.Status == false)
                 {
-                    DefaultGstPercent = Math.Clamp(Number(_settings, "Sales.DefaultGstPercent", 18), 0, 28),
-                    MaxFreeMonths = (int)Math.Clamp(Number(_settings, "Sales.MaxFreeMonths", 12), 0, 24),
-                    MaxDiscountPercent = _rules.MaxDiscountPercent,
-                    MaxBackdateDays = _rules.MaxBackdateDays
-                };
-                foreach ((string _key, Action<OrderWording, string> _set) in WordingSettings)
-                    foreach (DataRow _row in _settings.Rows)
-                        if (_row.GetText("SettingKey") == _key) _set(_options.Wording, _row.GetText("SettingValue"));
-                (_functionReturn, DataTable _tracking) = await _databaseFunctions.ExecuteSelectDataTableAsync(
-                    " SELECT Id, Code, Name FROM dbo.OrderTrackingStatuses ORDER BY SortOrder ", null, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-                _options.TrackingStatuses = _tracking.MapRows(_row => new TrackingStatusOption { Id = _row.GetInt("Id"), Code = _row.GetText("Code"), Name = _row.GetText("Name") });
-                foreach (DataRow _row in _masters.Rows)
+                    _options = null;
+                }
+                else
                 {
-                    var _option = new MasterOption { Id = _row.GetInt("Id"), Code = _row.GetText("Code"), Name = _row.GetText("Name"), IsDefault = _row.GetBool("IsDefault") };
-                    switch (_row.GetText("MasterType"))
+                    // Its two number settings.
+                    _sqlQuery = new StringBuilder();
+                    _sqlQuery.Append(" SELECT SettingKey, SettingValue FROM dbo.Settings ");
+                    _sqlQuery.Append(" WHERE SettingKey IN ('Sales.DefaultGstPercent', 'Sales.MaxFreeMonths') OR SettingKey LIKE 'OrderForm.%' ");
+                    (_functionReturn, _settings) = await _databaseFunctions.ExecuteSelectDataTableAsync(_sqlQuery.ToString(), null, _methodName, _ct);
+                    if (_functionReturn.Status == false)
                     {
-                        case "BillingFrequency": _options.BillingFrequencies.Add(_option); break;
-                        case "BillingMethod": _options.BillingMethods.Add(_option); break;
-                        case "PaymentMethod": _options.PaymentMethods.Add(_option); break;
-                        case "PaymentTerm": _options.PaymentTerms.Add(_option); break;
-                        case "Currency": _options.Currencies.Add(_option); break;
-                        case "PaidMonths": if (int.TryParse(_option.Code, out int _m) && _m >= 1 && _m <= 120) _options.PaidMonths.Add(_option); break;
+                        _options = null;
+                    }
+                    else
+                    {
+                        _rules = await _catalogFunctions.GetSalesRulesAsync(_ct);
+                        _options = new OrderFormOptions
+                        {
+                            DefaultGstPercent = Math.Clamp(Number(_settings, "Sales.DefaultGstPercent", 18), 0, 28),
+                            MaxFreeMonths = (int)Math.Clamp(Number(_settings, "Sales.MaxFreeMonths", 12), 0, 24),
+                            MaxDiscountPercent = _rules.MaxDiscountPercent,
+                            MaxBackdateDays = _rules.MaxBackdateDays
+                        };
+                        foreach ((string _key, Action<OrderWording, string> _set) in WordingSettings)
+                            foreach (DataRow _row in _settings.Rows)
+                                if (_row.GetText("SettingKey") == _key) _set(_options.Wording, _row.GetText("SettingValue"));
+                        (_functionReturn, _tracking) = await _databaseFunctions.ExecuteSelectDataTableAsync(
+                            " SELECT Id, Code, Name FROM dbo.OrderTrackingStatuses ORDER BY SortOrder ", null, _methodName, _ct);
+                        if (_functionReturn.Status == false)
+                        {
+                            _options = null;
+                        }
+                        else
+                        {
+                            _options.TrackingStatuses = _tracking.MapRows(_row => new TrackingStatusOption { Id = _row.GetInt("Id"), Code = _row.GetText("Code"), Name = _row.GetText("Name") });
+                            foreach (DataRow _row in _masters.Rows)
+                            {
+                                var _option = new MasterOption { Id = _row.GetInt("Id"), Code = _row.GetText("Code"), Name = _row.GetText("Name"), IsDefault = _row.GetBool("IsDefault") };
+                                switch (_row.GetText("MasterType"))
+                                {
+                                    case "BillingFrequency": _options.BillingFrequencies.Add(_option); break;
+                                    case "BillingMethod": _options.BillingMethods.Add(_option); break;
+                                    case "PaymentMethod": _options.PaymentMethods.Add(_option); break;
+                                    case "PaymentTerm": _options.PaymentTerms.Add(_option); break;
+                                    case "Currency": _options.Currencies.Add(_option); break;
+                                    case "PaidMonths": if (int.TryParse(_option.Code, out int _m) && _m >= 1 && _m <= 120) _options.PaidMonths.Add(_option); break;
+                                }
+                            }
+                        }
                     }
                 }
-                return (_options, _functionReturn);
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _options = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_options, _functionReturn);
         }
 
         /// <summary>
@@ -258,70 +286,155 @@ namespace SageUserApi.AppFunctions
         /// </summary>
         private static IFunctionReturn CheckCancel(SalesUserContext _user, string _reason, string _methodName)
         {
+            #region Local Variables
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            string _clean = null;
+            #endregion
+
             if (!_user.IsManager && !_user.CanRequestCancellation)
-                return FunctionReturn.Fail(Constants.ReturnMessageTypes.PermissionDenied, Msg.RequestNotAllowed, Constants.HttpStatusCodes.Forbidden, _methodName);
-            string _clean = Clean(_reason);
-            if (string.IsNullOrEmpty(_clean) || _clean.Length > 500) return Invalid(new List<string> { Msg.CancelReasonRequired }, _methodName);
-            return null;
+            {
+                _functionReturn = FunctionReturn.Fail(Constants.ReturnMessageTypes.PermissionDenied, Msg.RequestNotAllowed, Constants.HttpStatusCodes.Forbidden, _methodName);
+            }
+            else
+            {
+                _clean = Clean(_reason);
+                if (string.IsNullOrEmpty(_clean) || _clean.Length > 500)
+                {
+                    _functionReturn = Invalid(new List<string> { Msg.CancelReasonRequired }, _methodName);
+                }
+                else
+                {
+                    _functionReturn = null;
+                }
+            }
+
+            return _functionReturn;
         }
 
         /// <summary>Cancels the sale (manager) or sends the cancellation request (sales person); returns the message to show.</summary>
         private async Task<(string message, IFunctionReturn functionReturn)> CancelAsync(Guid _saleId, string _reason, SalesUserContext _user, string _ipAddress, CancellationToken _ct)
         {
+            #region Local Variables
             var _body = new HttpSaleCancelParams { Reason = _reason };
+            string _message = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            IFunctionReturn _cancelled = null;
+            IFunctionReturn _requested = null;
+            #endregion
+
             if (_user.IsManager)
             {
-                (_, IFunctionReturn _cancelled) = await _saleFunctions.CancelSaleAsync(_saleId, _body, _user, _ipAddress, _ct);
-                return ("Order cancelled.", _cancelled);
+                (_, _cancelled) = await _saleFunctions.CancelSaleAsync(_saleId, _body, _user, _ipAddress, _ct);
+                _message = "Order cancelled.";
+                _functionReturn = _cancelled;
             }
-            (_, IFunctionReturn _requested) = await _saleFunctions.CreateCancelRequestAsync(_saleId, _body, _user, _ipAddress, _ct);
-            return ("Cancellation requested. Your manager will approve or reject it.", _requested);
+            else
+            {
+                (_, _requested) = await _saleFunctions.CreateCancelRequestAsync(_saleId, _body, _user, _ipAddress, _ct);
+                _message = "Cancellation requested. Your manager will approve or reject it.";
+                _functionReturn = _requested;
+            }
+
+            return (_message, _functionReturn);
         }
 
         public async Task<(SaleDto sale, IFunctionReturn functionReturn)> SetTrackingAsync(Guid _saleId, HttpOrderTrackingParams _params, SalesUserContext _user, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:OrderForm:SetTracking";
+            SaleDto _sale = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            SaleDto _before = null;
+            string _message = null;
+            IFunctionReturn _refused = null;
+            SaleDto _after = null;
+            bool _isDone = false;
+            #endregion
+
             try
             {
                 _params ??= new HttpOrderTrackingParams();
-                (SaleDto _before, IFunctionReturn _functionReturn) = await _saleFunctions.GetSaleAsync(_saleId, _user, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-                string _message;
-                if (_params.TrackingStatusId == TrackingCancelled)
+                (_before, _functionReturn) = await _saleFunctions.GetSaleAsync(_saleId, _user, _ct);
+                if (_functionReturn.Status == false)
                 {
-                    if (_before.Status != "Active") return (null, Invalid(new List<string> { "This order is already cancelled." }, _methodName));
-                    IFunctionReturn _refused = CheckCancel(_user, _params.Reason, _methodName);
-                    if (_refused != null) return (null, _refused);
-                    (_message, _functionReturn) = await CancelAsync(_saleId, Clean(_params.Reason), _user, _ipAddress, _ct);
-                    if (!_functionReturn.Status) return (null, _functionReturn);
+                    _sale = null;
                 }
                 else
                 {
-                    try
+                    if (_params.TrackingStatusId == TrackingCancelled)
                     {
-                        await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.SaleOrderSetTracking, new[]
+                        if (_before.Status != "Active")
                         {
-                            P("@SalePublicId", _saleId), P("@SalesUserId", _user.Id), P("@TrackingStatusId", _params.TrackingStatusId)
-                        }, _ct);
+                            _sale = null;
+                            _functionReturn = Invalid(new List<string> { "This order is already cancelled." }, _methodName);
+                            _isDone = true;
+                        }
+                        else
+                        {
+                            _refused = CheckCancel(_user, _params.Reason, _methodName);
+                            if (_refused != null)
+                            {
+                                _sale = null;
+                                _functionReturn = _refused;
+                                _isDone = true;
+                            }
+                            else
+                            {
+                                (_message, _functionReturn) = await CancelAsync(_saleId, Clean(_params.Reason), _user, _ipAddress, _ct);
+                                if (_functionReturn.Status == false)
+                                {
+                                    _sale = null;
+                                    _isDone = true;
+                                }
+                            }
+                        }
                     }
-                    catch (AppException ex)
+                    else
                     {
-                        return (null, FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName));
+                        try
+                        {
+                            await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.SaleOrderSetTracking, new[]
+                            {
+                                P("@SalePublicId", _saleId), P("@SalesUserId", _user.Id), P("@TrackingStatusId", _params.TrackingStatusId)
+                            }, _ct);
+                        }
+                        catch (AppException ex)
+                        {
+                            _sale = null;
+                            _functionReturn = FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName);
+                            _isDone = true;
+                        }
+                        if (_isDone == false)
+                        {
+                            _message = "Tracking status saved.";
+                        }
                     }
-                    _message = "Tracking status saved.";
-                }
 
-                (SaleDto _after, _functionReturn) = await _saleFunctions.GetSaleAsync(_saleId, _user, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-                await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "SetTracking", "Sale", _saleId, _user,
-                    new { _after.SaleNumber, From = _before.TrackingName, To = _after.TrackingName, Requested = _params.TrackingStatusId }, _ipAddress, _ct);
-                return (_after, new FunctionReturn { MethodName = _methodName, Message = new List<string> { _message } });
+                    if (_isDone == false)
+                    {
+                        (_after, _functionReturn) = await _saleFunctions.GetSaleAsync(_saleId, _user, _ct);
+                        if (_functionReturn.Status == false)
+                        {
+                            _sale = null;
+                        }
+                        else
+                        {
+                            await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "SetTracking", "Sale", _saleId, _user,
+                                new { _after.SaleNumber, From = _before.TrackingName, To = _after.TrackingName, Requested = _params.TrackingStatusId }, _ipAddress, _ct);
+                            _sale = _after;
+                            _functionReturn = new FunctionReturn { MethodName = _methodName, Message = new List<string> { _message } };
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _sale = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_sale, _functionReturn);
         }
 
         /// <summary>What the audit log keeps of an order (before / after an edit).</summary>
@@ -334,111 +447,214 @@ namespace SageUserApi.AppFunctions
 
         public async Task<(SaleDto sale, IFunctionReturn functionReturn)> CreateOrderAsync(HttpOrderFormPostParams _params, SalesUserContext _user, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:OrderForm:CreateOrder";
+            SaleDto _sale = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            List<SqlParameter> _parameters = null;
+            List<string> _errors = null;
+            Guid _id = default;
+            SaleDto _created = null;
+            OrderDetailsDto _details = null;
+            string _saved = null;
+            bool _isDone = false;
+            #endregion
+
             try
             {
                 _params ??= new HttpOrderFormPostParams();
-                (List<SqlParameter> _parameters, List<string> _errors) = await CheckOrderAsync(_params, null, _ct);
+                (_parameters, _errors) = await CheckOrderAsync(_params, null, _ct);
                 if (_params.TrackingStatusId == TrackingCancelled) (_errors ??= new List<string>()).Add("A new order cannot be cancelled. Choose Draft, Sent to DocuSign or Signed.");
-                if (_errors.Count > 0) return (null, Invalid(_errors, _methodName));
-                _parameters.Insert(0, P("@SalesUserId", _user.Id));
-                _parameters.Add(P("@TrackingStatusId", _params.TrackingStatusId ?? 1));
-                _parameters.Add(P("@ModuleId", _params.ModuleId));
-                // Every order form starts as a quotation (DDL 056): an order once its Quotation Status is Approved. The procedure
-                // checks the lead (no order, no quotation waiting) and moves it to Proposal.
-                _parameters.Add(P("@AsQuotation", true));
-                _parameters.Add(P("@QuoteLeadPublicId", _params.LeadId));
-
-                IFunctionReturn _functionReturn;
-                Guid _id;
-                try
+                if (_errors.Count > 0)
                 {
-                    _id = await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.SaleOrderCreate, _parameters, _ct);
+                    _sale = null;
+                    _functionReturn = Invalid(_errors, _methodName);
                 }
-                catch (AppException ex)
+                else
                 {
-                    return (null, FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName));
-                }
+                    _parameters.Insert(0, P("@SalesUserId", _user.Id));
+                    _parameters.Add(P("@TrackingStatusId", _params.TrackingStatusId ?? 1));
+                    _parameters.Add(P("@ModuleId", _params.ModuleId));
+                    // Every order form starts as a quotation (DDL 056): an order once its Quotation Status is Approved. The procedure
+                    // checks the lead (no order, no quotation waiting) and moves it to Proposal.
+                    _parameters.Add(P("@AsQuotation", true));
+                    _parameters.Add(P("@QuoteLeadPublicId", _params.LeadId));
+                    try
+                    {
+                        _id = await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.SaleOrderCreate, _parameters, _ct);
+                    }
+                    catch (AppException ex)
+                    {
+                        _sale = null;
+                        _functionReturn = FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName);
+                        _isDone = true;
+                    }
 
-                (SaleDto _created, _functionReturn) = await _saleFunctions.GetSaleAsync(_id, _user, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-                (OrderDetailsDto _details, _) = await GetOrderDetailsAsync(_id, _user, _ct);
-                await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "CreateQuotation", "Sale", _id, _user, AuditOf(_created, _details), _ipAddress, _ct);
-                string _saved = $"Quotation {_created.QuoteNumber} generated. Set its Quotation Status to Approved to make it an order.";
-                return (_created, new FunctionReturn { MethodName = _methodName, HttpStatusCode = Constants.HttpStatusCodes.Created, Message = new List<string> { _saved } });
+                    if (_isDone == false)
+                    {
+                        (_created, _functionReturn) = await _saleFunctions.GetSaleAsync(_id, _user, _ct);
+                        if (_functionReturn.Status == false)
+                        {
+                            _sale = null;
+                        }
+                        else
+                        {
+                            (_details, _) = await GetOrderDetailsAsync(_id, _user, _ct);
+                            await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "CreateQuotation", "Sale", _id, _user, AuditOf(_created, _details), _ipAddress, _ct);
+                            _saved = $"Quotation {_created.QuoteNumber} generated. Set its Quotation Status to Approved to make it an order.";
+                            _sale = _created;
+                            _functionReturn = new FunctionReturn { MethodName = _methodName, HttpStatusCode = Constants.HttpStatusCodes.Created, Message = new List<string> { _saved } };
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _sale = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_sale, _functionReturn);
         }
 
         public async Task<(SaleDto sale, IFunctionReturn functionReturn)> UpdateOrderAsync(Guid _saleId, HttpOrderFormPostParams _params, SalesUserContext _user, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:OrderForm:UpdateOrder";
+            SaleDto _sale = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            SaleDto _before = null;
+            OrderDetailsDto _beforeDetails = null;
+            List<SqlParameter> _parameters = null;
+            List<string> _errors = null;
+            bool _cancel = false;
+            IFunctionReturn _refused = null;
+            SaleDto _after = null;
+            OrderDetailsDto _afterDetails = null;
+            string _message = null;
+            string _cancelMessage = null;
+            IFunctionReturn _cancelled = null;
+            bool _isDone = false;
+            #endregion
+
             try
             {
                 _params ??= new HttpOrderFormPostParams();
 
                 // The order as it is now (the seller or their manager only); who may edit what is decided by the procedure.
-                (SaleDto _before, IFunctionReturn _functionReturn) = await _saleFunctions.GetSaleAsync(_saleId, _user, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-                (OrderDetailsDto _beforeDetails, _) = await GetOrderDetailsAsync(_saleId, _user, _ct);
+                (_before, _functionReturn) = await _saleFunctions.GetSaleAsync(_saleId, _user, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    _sale = null;
+                }
+                else
+                {
+                    (_beforeDetails, _) = await GetOrderDetailsAsync(_saleId, _user, _ct);
 
-                (List<SqlParameter> _parameters, List<string> _errors) = await CheckOrderAsync(_params, _before.StartDate, _ct);
-                if (_errors.Count > 0) return (null, Invalid(_errors, _methodName));
-                // Tracking "Cancelled": save the changes, then cancel (manager) or ask the manager (sales person).
-                bool _cancel = _params.TrackingStatusId == TrackingCancelled;
-                if (_cancel)
-                {
-                    IFunctionReturn _refused = CheckCancel(_user, _params.CancelReason, _methodName);
-                    if (_refused != null) return (null, _refused);
-                }
-                _parameters.Insert(0, P("@SalePublicId", _saleId));
-                _parameters.Insert(1, P("@EditorSalesUserId", _user.Id));
-                _parameters.Add(P("@TrackingStatusId", _cancel ? null : _params.TrackingStatusId));
-                _parameters.Add(P("@ModuleId", _params.ModuleId));
+                    (_parameters, _errors) = await CheckOrderAsync(_params, _before.StartDate, _ct);
+                    if (_errors.Count > 0)
+                    {
+                        _sale = null;
+                        _functionReturn = Invalid(_errors, _methodName);
+                    }
+                    else
+                    {
+                        // Tracking "Cancelled": save the changes, then cancel (manager) or ask the manager (sales person).
+                        _cancel = _params.TrackingStatusId == TrackingCancelled;
+                        if (_cancel)
+                        {
+                            _refused = CheckCancel(_user, _params.CancelReason, _methodName);
+                            if (_refused != null)
+                            {
+                                _sale = null;
+                                _functionReturn = _refused;
+                                _isDone = true;
+                            }
+                        }
+                        if (_isDone == false)
+                        {
+                            _parameters.Insert(0, P("@SalePublicId", _saleId));
+                            _parameters.Insert(1, P("@EditorSalesUserId", _user.Id));
+                            _parameters.Add(P("@TrackingStatusId", _cancel ? null : _params.TrackingStatusId));
+                            _parameters.Add(P("@ModuleId", _params.ModuleId));
 
-                try
-                {
-                    await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.SaleOrderUpdate, _parameters, _ct);
-                }
-                catch (AppException ex)
-                {
-                    return (null, FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName));
-                }
+                            try
+                            {
+                                await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.SaleOrderUpdate, _parameters, _ct);
+                            }
+                            catch (AppException ex)
+                            {
+                                _sale = null;
+                                _functionReturn = FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName);
+                                _isDone = true;
+                            }
 
-                (SaleDto _after, _functionReturn) = await _saleFunctions.GetSaleAsync(_saleId, _user, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-                (OrderDetailsDto _afterDetails, _) = await GetOrderDetailsAsync(_saleId, _user, _ct);
-                await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "UpdateOrder", "Sale", _saleId, _user,
-                    new { Before = AuditOf(_before, _beforeDetails), After = AuditOf(_after, _afterDetails) }, _ipAddress, _ct);
-                string _message = _after.QuoteStatus == "Pending" ? "Quotation updated." : "Order updated.";
-                if (_cancel)
-                {
-                    (string _cancelMessage, IFunctionReturn _cancelled) = await CancelAsync(_saleId, Clean(_params.CancelReason), _user, _ipAddress, _ct);
-                    // The edits are saved either way; a refused cancellation is reported as the error.
-                    if (!_cancelled.Status) return (null, _cancelled);
-                    _message = "Order updated. " + _cancelMessage;
-                    (_after, _) = await _saleFunctions.GetSaleAsync(_saleId, _user, _ct);
+                            if (_isDone == false)
+                            {
+                                (_after, _functionReturn) = await _saleFunctions.GetSaleAsync(_saleId, _user, _ct);
+                                if (_functionReturn.Status == false)
+                                {
+                                    _sale = null;
+                                }
+                                else
+                                {
+                                    (_afterDetails, _) = await GetOrderDetailsAsync(_saleId, _user, _ct);
+                                    await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "UpdateOrder", "Sale", _saleId, _user,
+                                        new { Before = AuditOf(_before, _beforeDetails), After = AuditOf(_after, _afterDetails) }, _ipAddress, _ct);
+                                    _message = _after.QuoteStatus == "Pending" ? "Quotation updated." : "Order updated.";
+                                    if (_cancel)
+                                    {
+                                        (_cancelMessage, _cancelled) = await CancelAsync(_saleId, Clean(_params.CancelReason), _user, _ipAddress, _ct);
+                                        // The edits are saved either way; a refused cancellation is reported as the error.
+                                        if (_cancelled.Status == false)
+                                        {
+                                            _sale = null;
+                                            _functionReturn = _cancelled;
+                                            _isDone = true;
+                                        }
+                                        else
+                                        {
+                                            _message = "Order updated. " + _cancelMessage;
+                                            (_after, _) = await _saleFunctions.GetSaleAsync(_saleId, _user, _ct);
+                                        }
+                                    }
+                                    if (_isDone == false)
+                                    {
+                                        _sale = _after;
+                                        _functionReturn = new FunctionReturn { MethodName = _methodName, Message = new List<string> { _message } };
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-                return (_after, new FunctionReturn { MethodName = _methodName, Message = new List<string> { _message } });
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _sale = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_sale, _functionReturn);
         }
 
         public async Task<(OrderDetailsDto details, IFunctionReturn functionReturn)> GetOrderDetailsAsync(Guid _saleId, SalesUserContext _user, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:OrderForm:GetOrderDetails";
+            OrderDetailsDto _details = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            StringBuilder _sqlQuery = null;
+            DataTable _dataTable = null;
+            DataRow _row = null;
+            #endregion
+
             try
             {
                 // Same visibility as the sale page: the seller, or their manager.
-                StringBuilder _sqlQuery = new StringBuilder();
+                _sqlQuery = new StringBuilder();
                 _sqlQuery.Append(" SELECT s.PublicId, s.GstPercent, s.TaxAmount, s.TotalAmount, s.OtcAmount, s.PriceListUnitPrice, s.FreeMonths, ");
                 _sqlQuery.Append("        bf.Name AS BillingFrequency, bm.Name AS BillingMethod, pm.Name AS PaymentMethod, pt.Name AS PaymentTerm, cy.Name AS Currency, ");
                 _sqlQuery.Append("        s.PrimaryContactName, s.PrimaryContactDesignation, s.PrimaryContactEmail, s.PrimaryContactPhone, ");
@@ -464,19 +680,34 @@ namespace SageUserApi.AppFunctions
                 _sqlQuery.Append(" LEFT JOIN dbo.ProductModules pmod ON pmod.Id = s.ModuleId ");
                 _sqlQuery.Append(" WHERE s.PublicId = @id AND (s.SalesUserId = @u OR s.ManagerId = @u) ");
 
-                (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
+                (_functionReturn, _dataTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
                     _sqlQuery.ToString(), new[] { P("@id", _saleId), P("@u", _user.Id) }, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                DataRow _row = _dataTable.FirstRow();
-                if (_row == null) return (null, ApplicationCommonFunctions.NotFound(Msg.SaleNotFound, _methodName));
-                return (MapDetails(_row), _functionReturn);
+                if (_functionReturn.Status == false)
+                {
+                    _details = null;
+                }
+                else
+                {
+                    _row = _dataTable.FirstRow();
+                    if (_row == null)
+                    {
+                        _details = null;
+                        _functionReturn = ApplicationCommonFunctions.NotFound(Msg.SaleNotFound, _methodName);
+                    }
+                    else
+                    {
+                        _details = MapDetails(_row);
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _details = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_details, _functionReturn);
         }
 
         private static OrderDetailsDto MapDetails(DataRow _row)

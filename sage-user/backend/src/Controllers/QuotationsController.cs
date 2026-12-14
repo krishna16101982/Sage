@@ -10,6 +10,8 @@ using SageUserApi.AppFunctions.Interfaces;
 using SageUserApi.Globals;
 using SageUserApi.Models.HttpPost;
 using SageUserApi.Models.Filter;
+using SageUserApi.AppValidations;
+using SageUserApi.Models;
 
 namespace SageUserApi.Controllers
 {
@@ -36,27 +38,102 @@ namespace SageUserApi.Controllers
 
         /// <summary>Approved (an order from now on, with an order number; its lead becomes Won) or Rejected, with an optional comment.</summary>
         [HttpPut("{saleId:guid}/status")]
-        public Task<IActionResult> SetStatus(Guid saleId, [FromBody] HttpQuotationStatusParams _params, CancellationToken _ct) => WithUserAsync("C:Quotations:SetStatus", async _user =>
+        public async Task<IActionResult> SetStatus(Guid saleId, [FromBody] HttpQuotationStatusParams _params, CancellationToken _ct)
         {
-            var (_sale, _fr) = await _quotationFunctions.SetStatusAsync(saleId, _params, _user, ClientIp, _ct);
-            // Approved: the PDF is made again under the order number.
-            if (_fr.Status && _sale != null && _sale.QuoteStatus == "Approved") await _orderFormPdfFunctions.CreateAsync(_sale.Id, _user, _ct);
-            return Result(_sale, _fr);
-        }, _ct);
+            //*************************************************************
+            // Required Permission: signed-in sales user
+            //*************************************************************
+            string _methodName = "C:Quotations:SetStatus";
+            try
+            {
+                (SalesUserContext _user, IActionResult _denied) = await CurrentUserAsync(_methodName, _ct);
+                if (_denied != null)
+                {
+                    return _denied;
+                }
+                var (_sale, _functionReturn) = await _quotationFunctions.SetStatusAsync(saleId, _params, _user, ClientIp, _ct);
+                // Approved: the PDF is made again under the order number.
+                if (_functionReturn.Status && _sale != null && _sale.QuoteStatus == "Approved") await _orderFormPdfFunctions.CreateAsync(_sale.Id, _user, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_sale, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
+        }
 
         /// <summary>The quotation's log (generated, approved / rejected: who and when) and comments, newest first. kind=Comment: comments only.</summary>
         [HttpGet("{saleId:guid}/updates")]
-        public Task<IActionResult> GetUpdates(Guid saleId, [FromQuery] string kind, [FromQuery] HttpPaging _paging, CancellationToken _ct) => WithUserAsync("C:Quotations:GetUpdates", async _user =>
+        public async Task<IActionResult> GetUpdates(Guid saleId, [FromQuery] string kind, [FromQuery] HttpPaging _paging, CancellationToken _ct)
         {
-            var (_result, _fr) = await _quotationFunctions.GetUpdatesAsync(saleId, kind, _paging, _user, _ct);
-            return Result(_result, _fr);
-        }, _ct);
+            //*************************************************************
+            // Required Permission: signed-in sales user
+            //*************************************************************
+            string _methodName = "C:Quotations:GetUpdates";
+            try
+            {
+                (SalesUserContext _user, IActionResult _denied) = await CurrentUserAsync(_methodName, _ct);
+                if (_denied != null)
+                {
+                    return _denied;
+                }
+                var (_result, _functionReturn) = await _quotationFunctions.GetUpdatesAsync(saleId, kind, _paging, _user, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
+        }
 
         [HttpPost("{saleId:guid}/comments")]
-        public Task<IActionResult> AddComment(Guid saleId, [FromBody] HttpQuotationCommentParams _params, CancellationToken _ct) => WithUserAsync("C:Quotations:AddComment", async _user =>
+        public async Task<IActionResult> AddComment(Guid saleId, [FromBody] HttpQuotationCommentParams _params, CancellationToken _ct)
         {
-            var (_comment, _fr) = await _quotationFunctions.AddCommentAsync(saleId, _params, _user, ClientIp, _ct);
-            return Result(_comment, _fr);
-        }, _ct);
+            //*************************************************************
+            // Required Permission: signed-in sales user
+            //*************************************************************
+            string _methodName = "C:Quotations:AddComment";
+            try
+            {
+                (SalesUserContext _user, IActionResult _denied) = await CurrentUserAsync(_methodName, _ct);
+                if (_denied != null)
+                {
+                    return _denied;
+                }
+                var (_comment, _functionReturn) = await _quotationFunctions.AddCommentAsync(saleId, _params, _user, ClientIp, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_comment, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
+        }
     }
 }

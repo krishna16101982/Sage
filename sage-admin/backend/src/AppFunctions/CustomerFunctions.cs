@@ -135,123 +135,217 @@ namespace SageAdminApi.AppFunctions
 
         public async Task<(PagedResult<CustomerDto> result, IFunctionReturn functionReturn)> GetCustomersAsync(CustomerFilter _filter, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Customer:GetCustomers";
+            PagedResult<CustomerDto> _result = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            PaginationParams _paging = null;
+            string _search = null;
+            SqlParameter _totalCount = null;
+            DataTable _dataTable = null;
+            #endregion
+
             try
             {
                 _filter ??= new CustomerFilter();
-                PaginationParams _paging = new Pagination().GetPagingParams(_filter, SortKeys, "name");
+                _paging = new Pagination().GetPagingParams(_filter, SortKeys, "name");
                 if (string.IsNullOrWhiteSpace(_filter.SortDirection)) _paging.SortDirection = "ASC";
-                string _search = string.IsNullOrWhiteSpace(_filter.Search) ? null : "%" + _filter.Search.Trim().EscapeLike() + "%";
-                var _totalCount = IntOut("@TotalCount");
+                _search = string.IsNullOrWhiteSpace(_filter.Search) ? null : "%" + _filter.Search.Trim().EscapeLike() + "%";
+                _totalCount = IntOut("@TotalCount");
 
-                (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.CustomerGetPaged, new[]
+                (_functionReturn, _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.CustomerGetPaged, new[]
                 {
                     P("@Search", _search), P("@SortBy", _paging.SortBy), P("@SortDirection", _paging.SortDirection),
                     P("@Offset", _paging.Offset), P("@PageSize", _paging.PageSize), _totalCount
                 }, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                return (new PagedResult<CustomerDto>
+                if (_functionReturn.Status == false)
                 {
-                    Items = _dataTable.MapRows(MapCustomer),
-                    Page = _paging.Page,
-                    PageSize = _paging.PageSize,
-                    TotalCount = OutInt(_totalCount)
-                }, _functionReturn);
+                    _result = null;
+                }
+                else
+                {
+                    _result = new PagedResult<CustomerDto>
+                    {
+                        Items = _dataTable.MapRows(MapCustomer),
+                        Page = _paging.Page,
+                        PageSize = _paging.PageSize,
+                        TotalCount = OutInt(_totalCount)
+                    };
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _result = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_result, _functionReturn);
         }
 
         public async Task<(CompanyOptions options, IFunctionReturn functionReturn)> GetOptionsAsync(CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Customer:GetOptions";
+            CompanyOptions _options = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            #endregion
+
             try
             {
-                return await CompanyDetails.GetOptionsAsync(_databaseFunctions, _methodName, _ct);
+                (_options, _functionReturn) = await CompanyDetails.GetOptionsAsync(_databaseFunctions, _methodName, _ct);
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _options = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_options, _functionReturn);
         }
 
         public async Task<(CustomerDto customer, IFunctionReturn functionReturn)> GetCustomerAsync(Guid _id, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Customer:GetCustomer";
+            CustomerDto _customer = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            #endregion
+
             try
             {
-                CustomerDto _customer = await GetRowAsync(_id, _ct);
-                return _customer == null ? (null, ApplicationCommonFunctions.NotFound(Messages.NotFound, _methodName)) : (_customer, new FunctionReturn { MethodName = _methodName });
+                _customer = await GetRowAsync(_id, _ct);
+                if (_customer == null)
+                {
+                    _customer = null;
+                    _functionReturn = ApplicationCommonFunctions.NotFound(Messages.NotFound, _methodName);
+                }
+                else
+                {
+                    _functionReturn = new FunctionReturn { MethodName = _methodName };
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _customer = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_customer, _functionReturn);
         }
 
         public async Task<(CustomerDto customer, IFunctionReturn functionReturn)> CreateCustomerAsync(HttpCustomerPostParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Customer:CreateCustomer";
+            CustomerDto _customer = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            List<SqlParameter> _parameters = null;
+            List<string> _errors = null;
+            Guid _id = default;
+            CustomerDto _created = null;
+            bool _isDone = false;
+            #endregion
+
             try
             {
-                (List<SqlParameter> _parameters, List<string> _errors) = Prepare(_params);
-                if (_errors.Count > 0) return (null, Invalid(_errors, _methodName));
-                _parameters.Add(P("@AdminUserId", _actorUserId));
-
-                Guid _id;
-                try
+                (_parameters, _errors) = Prepare(_params);
+                if (_errors.Count > 0)
                 {
-                    _id = await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.CustomerCreate, _parameters, _ct);
+                    _customer = null;
+                    _functionReturn = Invalid(_errors, _methodName);
                 }
-                catch (AppException ex)
+                else
                 {
-                    return (null, FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName));
-                }
+                    _parameters.Add(P("@AdminUserId", _actorUserId));
+                    try
+                    {
+                        _id = await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.CustomerCreate, _parameters, _ct);
+                    }
+                    catch (AppException ex)
+                    {
+                        _customer = null;
+                        _functionReturn = FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName);
+                        _isDone = true;
+                    }
 
-                CustomerDto _created = await GetRowAsync(_id, _ct);
-                await _auditFunctions.LogAsync(_actorUserId, ApplicationEnumeration.AuditAction.Create.ToString(), ApplicationEnumeration.ObjectType.Customer.ToString(),
-                    _id.ToString(), null, Snapshot(_created), _ipAddress, _ct);
-                return (_created, new FunctionReturn { MethodName = _methodName, HttpStatusCode = Constants.HttpStatusCodes.Created, Message = new List<string> { "Company added." } });
+                    if (_isDone == false)
+                    {
+                        _created = await GetRowAsync(_id, _ct);
+                        await _auditFunctions.LogAsync(_actorUserId, ApplicationEnumeration.AuditAction.Create.ToString(), ApplicationEnumeration.ObjectType.Customer.ToString(),
+                            _id.ToString(), null, Snapshot(_created), _ipAddress, _ct);
+                        _customer = _created;
+                        _functionReturn = new FunctionReturn { MethodName = _methodName, HttpStatusCode = Constants.HttpStatusCodes.Created, Message = new List<string> { "Company added." } };
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _customer = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_customer, _functionReturn);
         }
 
         public async Task<(CustomerDto customer, IFunctionReturn functionReturn)> UpdateCustomerAsync(Guid _id, HttpCustomerPostParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Customer:UpdateCustomer";
+            CustomerDto _customer = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            List<SqlParameter> _parameters = null;
+            List<string> _errors = null;
+            CustomerDto _existing = null;
+            CustomerDto _updated = null;
+            #endregion
+
             try
             {
-                (List<SqlParameter> _parameters, List<string> _errors) = Prepare(_params);
-                if (_errors.Count > 0) return (null, Invalid(_errors, _methodName));
-
-                CustomerDto _existing = await GetRowAsync(_id, _ct);
-                if (_existing == null) return (null, ApplicationCommonFunctions.NotFound(Messages.NotFound, _methodName));
-
-                _parameters.Add(P("@PublicId", _id));
-                _parameters.Add(P("@AdminUserId", _actorUserId));
-                (IFunctionReturn _functionReturn, long _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.CustomerUpdate, _parameters, _methodName, "Company saved.", _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                CustomerDto _updated = await GetRowAsync(_id, _ct);
-                await _auditFunctions.LogAsync(_actorUserId, ApplicationEnumeration.AuditAction.Update.ToString(), ApplicationEnumeration.ObjectType.Customer.ToString(),
-                    _id.ToString(), Snapshot(_existing), Snapshot(_updated), _ipAddress, _ct);
-                return (_updated, _functionReturn);
+                (_parameters, _errors) = Prepare(_params);
+                if (_errors.Count > 0)
+                {
+                    _customer = null;
+                    _functionReturn = Invalid(_errors, _methodName);
+                }
+                else
+                {
+                    _existing = await GetRowAsync(_id, _ct);
+                    if (_existing == null)
+                    {
+                        _customer = null;
+                        _functionReturn = ApplicationCommonFunctions.NotFound(Messages.NotFound, _methodName);
+                    }
+                    else
+                    {
+                        _parameters.Add(P("@PublicId", _id));
+                        _parameters.Add(P("@AdminUserId", _actorUserId));
+                        (_functionReturn, long _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.CustomerUpdate, _parameters, _methodName, "Company saved.", _ct);
+                        if (_functionReturn.Status == false)
+                        {
+                            _customer = null;
+                        }
+                        else
+                        {
+                            _updated = await GetRowAsync(_id, _ct);
+                            await _auditFunctions.LogAsync(_actorUserId, ApplicationEnumeration.AuditAction.Update.ToString(), ApplicationEnumeration.ObjectType.Customer.ToString(),
+                                _id.ToString(), Snapshot(_existing), Snapshot(_updated), _ipAddress, _ct);
+                            _customer = _updated;
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _customer = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_customer, _functionReturn);
         }
     }
 }

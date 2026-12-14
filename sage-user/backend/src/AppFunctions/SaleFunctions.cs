@@ -230,370 +230,650 @@ namespace SageUserApi.AppFunctions
 
         public async Task<(SalesPage result, IFunctionReturn functionReturn)> GetSalesAsync(SaleFilter _filter, SalesUserContext _user, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Sale:GetSales";
+            SalesPage _result = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            bool _team = false;
+            PaginationParams _paging = null;
+            string _status = null;
+            string _search = null;
+            SqlParameter _totalCount = null;
+            SqlParameter _totalSale = null;
+            SqlParameter _totalMargin = null;
+            DataTable _dataTable = null;
+            #endregion
+
             try
             {
                 _filter ??= new SaleFilter();
-                bool _team = string.Equals(_filter.Scope, ApplicationDatabaseConstants.SaleScope.Team, StringComparison.OrdinalIgnoreCase);
-                if (_team && !_user.IsManager) return (null, ManagersOnly(_methodName));
-
-                PaginationParams _paging = new Pagination().GetPagingParams(_filter, SortKeys, "soldAt");
-                string _status = _filter.Status == ApplicationDatabaseConstants.SaleStatus.Active || _filter.Status == ApplicationDatabaseConstants.SaleStatus.Cancelled ? _filter.Status : null;
-                string _search = string.IsNullOrWhiteSpace(_filter.Search) ? null : "%" + _filter.Search.Trim().EscapeLike() + "%";
-                var _totalCount = IntOut("@TotalCount");
-                var _totalSale = MoneyOut("@TotalSaleAmount");
-                var _totalMargin = MoneyOut("@TotalMargin");
-
-                (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.SaleGetPaged, new[]
+                _team = string.Equals(_filter.Scope, ApplicationDatabaseConstants.SaleScope.Team, StringComparison.OrdinalIgnoreCase);
+                if (_team && !_user.IsManager)
                 {
-                    P("@SalesUserId", _user.Id), P("@Scope", _team ? ApplicationDatabaseConstants.SaleScope.Team : ApplicationDatabaseConstants.SaleScope.Mine),
-                    P("@SellerPublicId", _team ? _filter.SellerId : null), P("@Search", _search), P("@Status", _status),
-                    Date("@SoldFrom", _filter.SoldFrom), Date("@SoldTo", _filter.SoldTo),
-                    P("@SortBy", _paging.SortBy), P("@SortDirection", _paging.SortDirection), P("@Offset", _paging.Offset), P("@PageSize", _paging.PageSize),
-                    P("@Quotes", _filter.Quotes),
-                    P("@QuoteStatus", _filter.Quotes && (_filter.QuoteStatus == "Pending" || _filter.QuoteStatus == "Approved" || _filter.QuoteStatus == "Rejected") ? _filter.QuoteStatus : null),
-                    _totalCount, _totalSale, _totalMargin
-                }, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                return (new SalesPage
+                    _result = null;
+                    _functionReturn = ManagersOnly(_methodName);
+                }
+                else
                 {
-                    Items = _dataTable.MapRows(MapSale),
-                    Page = _paging.Page,
-                    PageSize = _paging.PageSize,
-                    TotalCount = OutInt(_totalCount),
-                    TotalSaleAmount = OutMoney(_totalSale),
-                    TotalMargin = OutMoney(_totalMargin)
-                }, _functionReturn);
+                    _paging = new Pagination().GetPagingParams(_filter, SortKeys, "soldAt");
+                    _status = _filter.Status == ApplicationDatabaseConstants.SaleStatus.Active || _filter.Status == ApplicationDatabaseConstants.SaleStatus.Cancelled ? _filter.Status : null;
+                    _search = string.IsNullOrWhiteSpace(_filter.Search) ? null : "%" + _filter.Search.Trim().EscapeLike() + "%";
+                    _totalCount = IntOut("@TotalCount");
+                    _totalSale = MoneyOut("@TotalSaleAmount");
+                    _totalMargin = MoneyOut("@TotalMargin");
+
+                    (_functionReturn, _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.SaleGetPaged, new[]
+                    {
+                        P("@SalesUserId", _user.Id), P("@Scope", _team ? ApplicationDatabaseConstants.SaleScope.Team : ApplicationDatabaseConstants.SaleScope.Mine),
+                        P("@SellerPublicId", _team ? _filter.SellerId : null), P("@Search", _search), P("@Status", _status),
+                        Date("@SoldFrom", _filter.SoldFrom), Date("@SoldTo", _filter.SoldTo),
+                        P("@SortBy", _paging.SortBy), P("@SortDirection", _paging.SortDirection), P("@Offset", _paging.Offset), P("@PageSize", _paging.PageSize),
+                        P("@Quotes", _filter.Quotes),
+                        P("@QuoteStatus", _filter.Quotes && (_filter.QuoteStatus == "Pending" || _filter.QuoteStatus == "Approved" || _filter.QuoteStatus == "Rejected") ? _filter.QuoteStatus : null),
+                        _totalCount, _totalSale, _totalMargin
+                    }, _methodName, _ct);
+                    if (_functionReturn.Status == false)
+                    {
+                        _result = null;
+                    }
+                    else
+                    {
+                        _result = new SalesPage
+                        {
+                            Items = _dataTable.MapRows(MapSale),
+                            Page = _paging.Page,
+                            PageSize = _paging.PageSize,
+                            TotalCount = OutInt(_totalCount),
+                            TotalSaleAmount = OutMoney(_totalSale),
+                            TotalMargin = OutMoney(_totalMargin)
+                        };
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _result = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_result, _functionReturn);
         }
 
         public async Task<(SaleDto sale, IFunctionReturn functionReturn)> GetSaleAsync(Guid _id, SalesUserContext _user, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Sale:GetSale";
+            SaleDto _sale = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            #endregion
+
             try
             {
-                SaleDto _sale = await GetRowAsync(_id, _user.Id, _ct);
-                if (_sale == null) return (null, ApplicationCommonFunctions.NotFound(Msg.SaleNotFound, _methodName));
-                _sale.CancelRequests = await ReadRequestsAsync(" s.PublicId = @sale ", " r.RequestedAtUtc DESC ", new[] { P("@status", null), P("@sale", _id) }, _ct);
-                return (_sale, new FunctionReturn { MethodName = _methodName });
+                _sale = await GetRowAsync(_id, _user.Id, _ct);
+                if (_sale == null)
+                {
+                    _sale = null;
+                    _functionReturn = ApplicationCommonFunctions.NotFound(Msg.SaleNotFound, _methodName);
+                }
+                else
+                {
+                    _sale.CancelRequests = await ReadRequestsAsync(" s.PublicId = @sale ", " r.RequestedAtUtc DESC ", new[] { P("@status", null), P("@sale", _id) }, _ct);
+                    _functionReturn = new FunctionReturn { MethodName = _methodName };
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _sale = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_sale, _functionReturn);
         }
 
         public async Task<(SaleDto sale, IFunctionReturn functionReturn)> CreateSaleAsync(HttpSalePostParams _params, SalesUserContext _user, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Sale:CreateSale";
+            SaleDto _sale = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            List<string> _errors = null;
+            DateOnly _today = default;
+            int _maxBack = 0;
+            string _notes = null;
+            Guid _id = default;
+            SaleDto _created = null;
+            bool _isDone = false;
+            #endregion
+
             try
             {
                 _params ??= new HttpSalePostParams();
-                var _errors = new List<string>();
+                _errors = new List<string>();
                 if (!_params.CustomerId.HasValue || _params.CustomerId == Guid.Empty) _errors.Add(Msg.CustomerRequired);
                 if (_params.PlanId <= 0) _errors.Add(Msg.PlanRequired);
-                DateOnly _today = DateOnly.FromDateTime(DateTime.UtcNow);
+                _today = DateOnly.FromDateTime(DateTime.UtcNow);
                 if (!_params.StartDate.HasValue) _errors.Add(Msg.StartDateRequired);
                 else
                 {
                     // Backdating limit from Admin Panel > Settings; the start date may be at most a year ahead.
-                    int _maxBack = (await _catalogFunctions.GetSalesRulesAsync(_ct)).MaxBackdateDays;
+                    _maxBack = (await _catalogFunctions.GetSalesRulesAsync(_ct)).MaxBackdateDays;
                     if (_params.StartDate.Value < _today.AddDays(-_maxBack))
                         _errors.Add(_maxBack == 0 ? "The start date cannot be in the past (company setting)." : $"The start date cannot be more than {_maxBack} days in the past (company setting).");
                     else if (_params.StartDate.Value > _today.AddYears(1)) _errors.Add(Msg.StartDateTooFarAhead);
                 }
                 if (HasMoreThanTwoDecimals(_params.SaleAmount) || HasMoreThanTwoDecimals(_params.DiscountAmount)) _errors.Add(Msg.AmountDecimals);
-                string _notes = string.IsNullOrWhiteSpace(_params.Notes) ? null : Sanitization.Sanitize(_params.Notes.Trim());
+                _notes = string.IsNullOrWhiteSpace(_params.Notes) ? null : Sanitization.Sanitize(_params.Notes.Trim());
                 if (_notes != null && _notes.Length > 1000) _errors.Add(Msg.NotesTooLong);
-                if (_errors.Count > 0) return (null, Invalid(_errors, _methodName));
-
-                // Quantity, amounts, duration and renewal date are checked by the procedure against the price list.
-                Guid _id;
-                try
+                if (_errors.Count > 0)
                 {
-                    _id = await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.SaleCreate, new[]
+                    _sale = null;
+                    _functionReturn = Invalid(_errors, _methodName);
+                }
+                else
+                {
+                    // Quantity, amounts, duration and renewal date are checked by the procedure against the price list.
+                    
+                    try
                     {
-                        P("@SalesUserId", _user.Id), P("@CustomerPublicId", _params.CustomerId), P("@PlanId", _params.PlanId), P("@Quantity", _params.Quantity),
-                        Money("@SaleAmount", _params.SaleAmount), Money("@DiscountAmount", _params.DiscountAmount),
-                        P("@DurationUnit", _params.DurationUnit.NullIfWhiteSpace()), P("@DurationCount", _params.DurationCount),
-                        Date("@StartDate", _params.StartDate), Date("@RenewalDate", _params.RenewalDate), P("@Notes", _notes)
-                    }, _ct);
-                }
-                catch (AppException ex)
-                {
-                    return (null, FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName));
-                }
+                        _id = await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.SaleCreate, new[]
+                        {
+                            P("@SalesUserId", _user.Id), P("@CustomerPublicId", _params.CustomerId), P("@PlanId", _params.PlanId), P("@Quantity", _params.Quantity),
+                            Money("@SaleAmount", _params.SaleAmount), Money("@DiscountAmount", _params.DiscountAmount),
+                            P("@DurationUnit", _params.DurationUnit.NullIfWhiteSpace()), P("@DurationCount", _params.DurationCount),
+                            Date("@StartDate", _params.StartDate), Date("@RenewalDate", _params.RenewalDate), P("@Notes", _notes)
+                        }, _ct);
+                    }
+                    catch (AppException ex)
+                    {
+                        _sale = null;
+                        _functionReturn = FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName);
+                        _isDone = true;
+                    }
 
-                SaleDto _created = await GetRowAsync(_id, _user.Id, _ct);
-                await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "Create", "Sale", _id, _user, new
-                {
-                    _created.SaleNumber, _created.CustomerName, _created.ProductName, _created.PlanName, _created.Quantity,
-                    _created.UnitPrice, _created.ListAmount, _created.SaleAmount, _created.DiscountAmount, _created.StartDate, _created.RenewalDate
-                }, _ipAddress, _ct);
-                return (_created, new FunctionReturn { MethodName = _methodName, HttpStatusCode = Constants.HttpStatusCodes.Created, Message = new List<string> { Msg.SaleCreated } });
+                    if (_isDone == false)
+                    {
+                        _created = await GetRowAsync(_id, _user.Id, _ct);
+                        await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "Create", "Sale", _id, _user, new
+                        {
+                            _created.SaleNumber, _created.CustomerName, _created.ProductName, _created.PlanName, _created.Quantity,
+                            _created.UnitPrice, _created.ListAmount, _created.SaleAmount, _created.DiscountAmount, _created.StartDate, _created.RenewalDate
+                        }, _ipAddress, _ct);
+                        _sale = _created;
+                        _functionReturn = new FunctionReturn { MethodName = _methodName, HttpStatusCode = Constants.HttpStatusCodes.Created, Message = new List<string> { Msg.SaleCreated } };
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _sale = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_sale, _functionReturn);
         }
 
         public async Task<(SaleDto sale, IFunctionReturn functionReturn)> CancelSaleAsync(Guid _id, HttpSaleCancelParams _params, SalesUserContext _user, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Sale:CancelSale";
+            SaleDto _sale = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            string _reason = null;
+            SaleDto _cancelled = null;
+            #endregion
+
             try
             {
                 // Sales persons ask their manager instead (CreateCancelRequestAsync).
-                if (!_user.IsManager) return (null, ManagersOnly(_methodName, Msg.ManagersOnlyCancel));
-                string _reason = CleanText(_params?.Reason);
-                if (string.IsNullOrEmpty(_reason) || _reason.Length > 500)
-                    return (null, ApplicationCommonFunctions.BadRequest(Msg.CancelReasonRequired, _methodName));
-
-                // The procedure allows the sale's manager, or a manager for their own sale (404 for anyone else).
-                (IFunctionReturn _functionReturn, long _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.SaleCancel, new[]
+                if (!_user.IsManager)
                 {
-                    P("@SalePublicId", _id), P("@SalesUserId", _user.Id), P("@Reason", _reason)
-                }, _methodName, null, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                SaleDto _cancelled = await GetRowAsync(_id, _user.Id, _ct);
-                await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "Cancel", "Sale", _id, _user, new { _cancelled.SaleNumber, Reason = _reason }, _ipAddress, _ct);
-                return (_cancelled, new FunctionReturn { MethodName = _methodName, Message = new List<string> { Msg.SaleCancelled } });
+                    _sale = null;
+                    _functionReturn = ManagersOnly(_methodName, Msg.ManagersOnlyCancel);
+                }
+                else
+                {
+                    _reason = CleanText(_params?.Reason);
+                    if (string.IsNullOrEmpty(_reason) || _reason.Length > 500)
+                    {
+                        _sale = null;
+                        _functionReturn = ApplicationCommonFunctions.BadRequest(Msg.CancelReasonRequired, _methodName);
+                    }
+                    else
+                    {
+                        // The procedure allows the sale's manager, or a manager for their own sale (404 for anyone else).
+                        (_functionReturn, long _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.SaleCancel, new[]
+                        {
+                            P("@SalePublicId", _id), P("@SalesUserId", _user.Id), P("@Reason", _reason)
+                        }, _methodName, null, _ct);
+                        if (_functionReturn.Status == false)
+                        {
+                            _sale = null;
+                        }
+                        else
+                        {
+                            _cancelled = await GetRowAsync(_id, _user.Id, _ct);
+                            await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "Cancel", "Sale", _id, _user, new { _cancelled.SaleNumber, Reason = _reason }, _ipAddress, _ct);
+                            _sale = _cancelled;
+                            _functionReturn = new FunctionReturn { MethodName = _methodName, Message = new List<string> { Msg.SaleCancelled } };
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _sale = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_sale, _functionReturn);
         }
 
         public async Task<(List<TeamMember> members, IFunctionReturn functionReturn)> GetTeamMembersAsync(SalesUserContext _user, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Sale:GetTeamMembers";
+            List<TeamMember> _members = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            #endregion
+
             try
             {
-                if (!_user.IsManager) return (null, ManagersOnly(_methodName));
-                List<TeamMember> _members = await ReadTeamAsync(_user.Id, _ct);
-                return (_members, new FunctionReturn { MethodName = _methodName });
+                if (!_user.IsManager)
+                {
+                    _members = null;
+                    _functionReturn = ManagersOnly(_methodName);
+                }
+                else
+                {
+                    _members = await ReadTeamAsync(_user.Id, _ct);
+                    _functionReturn = new FunctionReturn { MethodName = _methodName };
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _members = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_members, _functionReturn);
         }
 
         public async Task<(TeamMember member, IFunctionReturn functionReturn)> SetTeamMemberStatusAsync(Guid _memberId, HttpTeamMemberStatusParams _params, SalesUserContext _user, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Sale:SetTeamMemberStatus";
+            TeamMember _member = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            string _status = null;
+            TeamMember _before = null;
+            string _message = null;
+            bool _isDone = false;
+            #endregion
+
             try
             {
-                if (!_user.IsManager) return (null, ManagersOnly(_methodName, Msg.ManagersOnlyTeam));
-                string _status = _params?.Status?.Trim();
-                if (_status != "Active" && _status != "Inactive") return (null, ApplicationCommonFunctions.BadRequest("Status must be Active or Inactive.", _methodName));
-
-                // Only the manager's own team.
-                TeamMember _before = (await ReadTeamAsync(_user.Id, _ct)).FirstOrDefault(m => m.Id == _memberId);
-                if (_before == null) return (null, ApplicationCommonFunctions.NotFound("This person is not in your team.", _methodName));
-
-                if (_before.Status != _status)
+                if (!_user.IsManager)
                 {
-                    (IFunctionReturn _functionReturn, long _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.SalesUserSetStatus, new[]
-                    {
-                        P("@PublicId", _memberId), P("@Status", _status), P("@ActorUserId", null)
-                    }, _methodName, null, _ct);
-                    if (!_functionReturn.Status) return (null, _functionReturn);
-                    await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "TeamMemberStatus", "SalesUser", _memberId, _user,
-                        new { From = _before.Status, To = _status }, _ipAddress, _ct);
+                    _member = null;
+                    _functionReturn = ManagersOnly(_methodName, Msg.ManagersOnlyTeam);
                 }
+                else
+                {
+                    _status = _params?.Status?.Trim();
+                    if (_status != "Active" && _status != "Inactive")
+                    {
+                        _member = null;
+                        _functionReturn = ApplicationCommonFunctions.BadRequest("Status must be Active or Inactive.", _methodName);
+                    }
+                    else
+                    {
+                        // Only the manager's own team.
+                        _before = (await ReadTeamAsync(_user.Id, _ct)).FirstOrDefault(m => m.Id == _memberId);
+                        if (_before == null)
+                        {
+                            _member = null;
+                            _functionReturn = ApplicationCommonFunctions.NotFound("This person is not in your team.", _methodName);
+                        }
+                        else
+                        {
+                            if (_before.Status != _status)
+                            {
+                                (_functionReturn, long _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.SalesUserSetStatus, new[]
+                                {
+                                    P("@PublicId", _memberId), P("@Status", _status), P("@ActorUserId", null)
+                                }, _methodName, null, _ct);
+                                if (_functionReturn.Status == false)
+                                {
+                                    _member = null;
+                                    _isDone = true;
+                                }
+                                else
+                                {
+                                    await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "TeamMemberStatus", "SalesUser", _memberId, _user,
+                                        new { From = _before.Status, To = _status }, _ipAddress, _ct);
+                                }
+                            }
 
-                TeamMember _member = (await ReadTeamAsync(_user.Id, _ct)).FirstOrDefault(m => m.Id == _memberId);
-                string _message = _status == "Active" ? $"{_member?.Name} is active again." : $"{_member?.Name} is deactivated and signed out.";
-                return (_member, new FunctionReturn { MethodName = _methodName, Message = new List<string> { _message } });
+                            if (_isDone == false)
+                            {
+                                _member = (await ReadTeamAsync(_user.Id, _ct)).FirstOrDefault(m => m.Id == _memberId);
+                                _message = _status == "Active" ? $"{_member?.Name} is active again." : $"{_member?.Name} is deactivated and signed out.";
+                                _functionReturn = new FunctionReturn { MethodName = _methodName, Message = new List<string> { _message } };
+                            }
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _member = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_member, _functionReturn);
         }
 
         public async Task<(TeamMember member, IFunctionReturn functionReturn)> CreateTeamMemberAsync(HttpTeamMemberPostParams _params, SalesUserContext _user, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Sale:CreateTeamMember";
+            TeamMember _member = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            List<string> _errors = null;
+            Guid _id = default;
+            bool _isDone = false;
+            #endregion
+
             try
             {
-                if (!_user.IsManager) return (null, ManagersOnly(_methodName));
-
-                // Same rules as Admin Panel > Sales users > Add (names, username, email, mobile, password strength).
-                var _errors = new List<string>();
-                string _first = CleanText(_params?.FirstName), _last = CleanText(_params?.LastName);
-                string _username = _params?.Username?.Trim(), _email = _params?.Email?.Trim(), _mobile = CleanText(_params?.MobileNumber);
-                if (string.IsNullOrEmpty(_first) || _first.Length > 100) _errors.Add("Enter the first name (up to 100 characters).");
-                if (string.IsNullOrEmpty(_last) || _last.Length > 100) _errors.Add("Enter the last name (up to 100 characters).");
-                if (string.IsNullOrEmpty(_username)) _errors.Add("Enter a username.");
-                else if (!ValidationFunctions.IsValidUsername(_username)) _errors.Add("The username may use letters, numbers, dot, dash and underscore (3 to 50 characters).");
-                if (!ValidationFunctions.IsValidEmail(_email) || _email.Length > 256) _errors.Add("Enter a valid email address.");
-                if (_mobile != null && !ValidationFunctions.IsValidPhone(_mobile)) _errors.Add("Enter a 10-digit mobile number.");
-                _errors.AddRange(ValidationFunctions.CheckPasswordStrength(_params?.Password));
-                if (_params?.Password != _params?.ConfirmPassword) _errors.Add("The passwords do not match.");
-                if (_errors.Count > 0) return (null, Invalid(_errors, _methodName));
-
-                // The procedure checks duplicate username / email and that the manager is an active sales manager.
-                Guid _id;
-                try
+                if (!_user.IsManager)
                 {
-                    _id = await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.SalesUserCreate, new[]
+                    _member = null;
+                    _functionReturn = ManagersOnly(_methodName);
+                }
+                else
+                {
+                    // Same rules as Admin Panel > Sales users > Add (names, username, email, mobile, password strength).
+                    _errors = new List<string>();
+                    string _first = CleanText(_params?.FirstName), _last = CleanText(_params?.LastName);
+                    string _username = _params?.Username?.Trim(), _email = _params?.Email?.Trim(), _mobile = CleanText(_params?.MobileNumber);
+                    if (string.IsNullOrEmpty(_first) || _first.Length > 100) _errors.Add("Enter the first name (up to 100 characters).");
+                    if (string.IsNullOrEmpty(_last) || _last.Length > 100) _errors.Add("Enter the last name (up to 100 characters).");
+                    if (string.IsNullOrEmpty(_username)) _errors.Add("Enter a username.");
+                    else if (!ValidationFunctions.IsValidUsername(_username)) _errors.Add("The username may use letters, numbers, dot, dash and underscore (3 to 50 characters).");
+                    if (!ValidationFunctions.IsValidEmail(_email) || _email.Length > 256) _errors.Add("Enter a valid email address.");
+                    if (_mobile != null && !ValidationFunctions.IsValidPhone(_mobile)) _errors.Add("Enter a 10-digit mobile number.");
+                    _errors.AddRange(ValidationFunctions.CheckPasswordStrength(_params?.Password));
+                    if (_params?.Password != _params?.ConfirmPassword) _errors.Add("The passwords do not match.");
+                    if (_errors.Count > 0)
                     {
-                        P("@FirstName", _first), P("@LastName", _last), P("@Username", _username), P("@Email", _email), P("@MobileNumber", _mobile),
-                        P("@PasswordHash", SecurityHash.HashPassword(_params.Password, _authSettings.PasswordHashIterations)),
-                        P("@Role", "SalesPerson"), P("@ManagerPublicId", _user.PublicId), P("@ActorUserId", null)
-                    }, _ct);
-                }
-                catch (AppException ex)
-                {
-                    return (null, FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName));
-                }
+                        _member = null;
+                        _functionReturn = Invalid(_errors, _methodName);
+                    }
+                    else
+                    {
+                        // The procedure checks duplicate username / email and that the manager is an active sales manager.
+                        
+                        try
+                        {
+                            _id = await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.SalesUserCreate, new[]
+                            {
+                                P("@FirstName", _first), P("@LastName", _last), P("@Username", _username), P("@Email", _email), P("@MobileNumber", _mobile),
+                                P("@PasswordHash", SecurityHash.HashPassword(_params.Password, _authSettings.PasswordHashIterations)),
+                                P("@Role", "SalesPerson"), P("@ManagerPublicId", _user.PublicId), P("@ActorUserId", null)
+                            }, _ct);
+                        }
+                        catch (AppException ex)
+                        {
+                            _member = null;
+                            _functionReturn = FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName);
+                            _isDone = true;
+                        }
 
-                await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "CreateTeamMember", "SalesUser", _id, _user,
-                    new { FirstName = _first, LastName = _last, Username = _username, Email = _email, MobileNumber = _mobile, Role = "SalesPerson" }, _ipAddress, _ct);
-                TeamMember _member = (await ReadTeamAsync(_user.Id, _ct)).FirstOrDefault(m => m.Id == _id);
-                return (_member, new FunctionReturn { MethodName = _methodName, HttpStatusCode = Constants.HttpStatusCodes.Created, Message = new List<string> { $"{_first} {_last} added to your team." } });
+                        if (_isDone == false)
+                        {
+                            await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "CreateTeamMember", "SalesUser", _id, _user,
+                                new { FirstName = _first, LastName = _last, Username = _username, Email = _email, MobileNumber = _mobile, Role = "SalesPerson" }, _ipAddress, _ct);
+                            _member = (await ReadTeamAsync(_user.Id, _ct)).FirstOrDefault(m => m.Id == _id);
+                            _functionReturn = new FunctionReturn { MethodName = _methodName, HttpStatusCode = Constants.HttpStatusCodes.Created, Message = new List<string> { $"{_first} {_last} added to your team." } };
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _member = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_member, _functionReturn);
         }
 
         public async Task<(CancelRequestDto request, IFunctionReturn functionReturn)> CreateCancelRequestAsync(Guid _saleId, HttpSaleCancelParams _params, SalesUserContext _user, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Sale:CreateCancelRequest";
+            CancelRequestDto _request = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            string _reason = null;
+            Guid _requestId = default;
+            bool _isDone = false;
+            #endregion
+
             try
             {
-                if (_user.IsManager) return (null, ApplicationCommonFunctions.BadRequest("Managers cancel sales directly.", _methodName));
-                if (!_user.CanRequestCancellation) return (null, ManagersOnly(_methodName, Msg.RequestNotAllowed));
-                string _reason = CleanText(_params?.Reason);
-                if (string.IsNullOrEmpty(_reason) || _reason.Length > 500) return (null, ApplicationCommonFunctions.BadRequest(Msg.ReasonRequired, _methodName));
-
-                Guid _requestId;
-                try
+                if (_user.IsManager)
                 {
-                    _requestId = await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.SaleCancelRequestCreate, new[]
+                    _request = null;
+                    _functionReturn = ApplicationCommonFunctions.BadRequest("Managers cancel sales directly.", _methodName);
+                }
+                else if (!_user.CanRequestCancellation)
+                {
+                    _request = null;
+                    _functionReturn = ManagersOnly(_methodName, Msg.RequestNotAllowed);
+                }
+                else
+                {
+                    _reason = CleanText(_params?.Reason);
+                    if (string.IsNullOrEmpty(_reason) || _reason.Length > 500)
                     {
-                        P("@SalePublicId", _saleId), P("@SalesUserId", _user.Id), P("@Reason", _reason)
-                    }, _ct);
-                }
-                catch (AppException ex)
-                {
-                    return (null, FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName));
-                }
+                        _request = null;
+                        _functionReturn = ApplicationCommonFunctions.BadRequest(Msg.ReasonRequired, _methodName);
+                    }
+                    else
+                    {
+                        try
+                        {
+                            _requestId = await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.SaleCancelRequestCreate, new[]
+                            {
+                                P("@SalePublicId", _saleId), P("@SalesUserId", _user.Id), P("@Reason", _reason)
+                            }, _ct);
+                        }
+                        catch (AppException ex)
+                        {
+                            _request = null;
+                            _functionReturn = FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName);
+                            _isDone = true;
+                        }
 
-                CancelRequestDto _request = (await ReadRequestsAsync(" r.PublicId = @id ", " r.RequestedAtUtc DESC ",
-                    new[] { P("@status", null), P("@id", _requestId) }, _ct)).FirstOrDefault();
-                await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "CancelRequest", "Sale", _saleId, _user, new { _request.SaleNumber, Reason = _reason }, _ipAddress, _ct);
-                return (_request, new FunctionReturn { MethodName = _methodName, HttpStatusCode = Constants.HttpStatusCodes.Created, Message = new List<string> { Msg.CancelRequested } });
+                        if (_isDone == false)
+                        {
+                            _request = (await ReadRequestsAsync(" r.PublicId = @id ", " r.RequestedAtUtc DESC ",
+                                new[] { P("@status", null), P("@id", _requestId) }, _ct)).FirstOrDefault();
+                            await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "CancelRequest", "Sale", _saleId, _user, new { _request.SaleNumber, Reason = _reason }, _ipAddress, _ct);
+                            _functionReturn = new FunctionReturn { MethodName = _methodName, HttpStatusCode = Constants.HttpStatusCodes.Created, Message = new List<string> { Msg.CancelRequested } };
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _request = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_request, _functionReturn);
         }
 
         public async Task<(PagedResult<CancelRequestDto> result, IFunctionReturn functionReturn)> GetCancelRequestsAsync(string _status, HttpPaging _paging, SalesUserContext _user, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Sale:GetCancelRequests";
+            PagedResult<CancelRequestDto> _result = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            string _filter = null;
+            PaginationParams _page = null;
+            SqlParameter _totalCount = null;
+            DataTable _dataTable = null;
+            #endregion
+
             try
             {
-                string _filter = _status == "Pending" || _status == "Approved" || _status == "Rejected" ? _status : null;
+                _filter = _status == "Pending" || _status == "Approved" || _status == "Rejected" ? _status : null;
                 // A manager sees the requests on their team's sales; a sales person sees their own. One page from the database.
-                PaginationParams _page = new Pagination().GetPagingParams(_paging ?? new HttpPaging(), new[] { "requestedAt" }, "requestedAt");
-                var _totalCount = IntOut("@TotalCount");
-                (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.SaleCancelRequestGetPaged, new[]
+                _page = new Pagination().GetPagingParams(_paging ?? new HttpPaging(), new[] { "requestedAt" }, "requestedAt");
+                _totalCount = IntOut("@TotalCount");
+                (_functionReturn, _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.SaleCancelRequestGetPaged, new[]
                 {
                     P("@SalesUserId", _user.Id), P("@IsManager", _user.IsManager), P("@Status", _filter),
                     P("@Offset", _page.Offset), P("@PageSize", _page.PageSize), _totalCount
                 }, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-                return (new PagedResult<CancelRequestDto>
+                if (_functionReturn.Status == false)
                 {
-                    Items = _dataTable.MapRows(MapRequest), Page = _page.Page, PageSize = _page.PageSize, TotalCount = OutInt(_totalCount)
-                }, _functionReturn);
+                    _result = null;
+                }
+                else
+                {
+                    _result = new PagedResult<CancelRequestDto>
+                    {
+                        Items = _dataTable.MapRows(MapRequest), Page = _page.Page, PageSize = _page.PageSize, TotalCount = OutInt(_totalCount)
+                    };
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _result = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_result, _functionReturn);
         }
 
         public async Task<(CancelRequestDto request, IFunctionReturn functionReturn)> DecideCancelRequestAsync(Guid _requestId, bool _approve, HttpCancelDecisionParams _params, SalesUserContext _user, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Sale:DecideCancelRequest";
+            CancelRequestDto _request = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            string _note = null;
+            Guid _saleId = default;
+            bool _isDone = false;
+            #endregion
+
             try
             {
-                if (!_user.IsManager) return (null, ManagersOnly(_methodName, Msg.ManagersOnlyTeam));
-                string _note = CleanText(_params?.Note);
-                if (_note != null && _note.Length > 500) return (null, ApplicationCommonFunctions.BadRequest(Msg.NoteTooLong, _methodName));
-
-                Guid _saleId;
-                try
+                if (!_user.IsManager)
                 {
-                    _saleId = await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.SaleCancelRequestDecide, new[]
+                    _request = null;
+                    _functionReturn = ManagersOnly(_methodName, Msg.ManagersOnlyTeam);
+                }
+                else
+                {
+                    _note = CleanText(_params?.Note);
+                    if (_note != null && _note.Length > 500)
                     {
-                        P("@RequestPublicId", _requestId), P("@ManagerId", _user.Id), P("@Approve", _approve), P("@Note", _note)
-                    }, _ct);
-                }
-                catch (AppException ex)
-                {
-                    return (null, FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName));
-                }
+                        _request = null;
+                        _functionReturn = ApplicationCommonFunctions.BadRequest(Msg.NoteTooLong, _methodName);
+                    }
+                    else
+                    {
+                        try
+                        {
+                            _saleId = await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.SaleCancelRequestDecide, new[]
+                            {
+                                P("@RequestPublicId", _requestId), P("@ManagerId", _user.Id), P("@Approve", _approve), P("@Note", _note)
+                            }, _ct);
+                        }
+                        catch (AppException ex)
+                        {
+                            _request = null;
+                            _functionReturn = FunctionReturn.Fail(ex.MessageType, ex.Message, ex.HttpStatusCode, _methodName);
+                            _isDone = true;
+                        }
 
-                CancelRequestDto _request = (await ReadRequestsAsync(" r.PublicId = @id ", " r.RequestedAtUtc DESC ",
-                    new[] { P("@status", null), P("@id", _requestId) }, _ct)).FirstOrDefault();
-                await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, _approve ? "CancelRequestApprove" : "CancelRequestReject", "Sale", _saleId, _user,
-                    new { _request.SaleNumber, _request.RequestedByName, _request.Reason, Note = _note }, _ipAddress, _ct);
-                return (_request, new FunctionReturn { MethodName = _methodName, Message = new List<string> { _approve ? Msg.RequestApproved : Msg.RequestRejected } });
+                        if (_isDone == false)
+                        {
+                            _request = (await ReadRequestsAsync(" r.PublicId = @id ", " r.RequestedAtUtc DESC ",
+                                new[] { P("@status", null), P("@id", _requestId) }, _ct)).FirstOrDefault();
+                            await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, _approve ? "CancelRequestApprove" : "CancelRequestReject", "Sale", _saleId, _user,
+                                new { _request.SaleNumber, _request.RequestedByName, _request.Reason, Note = _note }, _ipAddress, _ct);
+                            _functionReturn = new FunctionReturn { MethodName = _methodName, Message = new List<string> { _approve ? Msg.RequestApproved : Msg.RequestRejected } };
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _request = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_request, _functionReturn);
         }
 
         public async Task<(TeamMember member, IFunctionReturn functionReturn)> SetCancelPermissionAsync(Guid _memberId, HttpCancelPermissionParams _params, SalesUserContext _user, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Sale:SetCancelPermission";
+            TeamMember _member = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            bool _allowed = false;
+            #endregion
+
             try
             {
-                if (!_user.IsManager) return (null, ManagersOnly(_methodName, Msg.ManagersOnlyTeam));
-                bool _allowed = _params?.CanRequestCancellation ?? false;
-                (IFunctionReturn _functionReturn, long _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.SalesUserSetCancelPermission, new[]
+                if (!_user.IsManager)
                 {
-                    P("@ManagerId", _user.Id), P("@MemberPublicId", _memberId), P("@CanRequestCancellation", _allowed)
-                }, _methodName, null, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                TeamMember _member = (await ReadTeamAsync(_user.Id, _ct)).FirstOrDefault(m => m.Id == _memberId);
-                await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "CancelPermission", "SalesUser", _memberId, _user, new { CanRequestCancellation = _allowed }, _ipAddress, _ct);
-                return (_member, new FunctionReturn { MethodName = _methodName, Message = new List<string> { Msg.PermissionSaved } });
+                    _member = null;
+                    _functionReturn = ManagersOnly(_methodName, Msg.ManagersOnlyTeam);
+                }
+                else
+                {
+                    _allowed = _params?.CanRequestCancellation ?? false;
+                    (_functionReturn, long _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.SalesUserSetCancelPermission, new[]
+                    {
+                        P("@ManagerId", _user.Id), P("@MemberPublicId", _memberId), P("@CanRequestCancellation", _allowed)
+                    }, _methodName, null, _ct);
+                    if (_functionReturn.Status == false)
+                    {
+                        _member = null;
+                    }
+                    else
+                    {
+                        _member = (await ReadTeamAsync(_user.Id, _ct)).FirstOrDefault(m => m.Id == _memberId);
+                        await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "CancelPermission", "SalesUser", _memberId, _user, new { CanRequestCancellation = _allowed }, _ipAddress, _ct);
+                        _functionReturn = new FunctionReturn { MethodName = _methodName, Message = new List<string> { Msg.PermissionSaved } };
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _member = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_member, _functionReturn);
         }
     }
 }

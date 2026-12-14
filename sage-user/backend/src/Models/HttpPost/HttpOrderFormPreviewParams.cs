@@ -1,4 +1,5 @@
 using System;
+using SageUserApi.Models.Interfaces;
 
 namespace SageUserApi.Models.HttpPost
 {
@@ -7,7 +8,7 @@ namespace SageUserApi.Models.HttpPost
     /// what it shows (names, dates and the amounts of its order summary); the API cleans it and prints it as a PDF or a
     /// Word file. Nothing is written to the database. The saved order's own PDF is made from the database when it is saved.
     /// </summary>
-    public class HttpOrderFormPreviewParams
+    public class HttpOrderFormPreviewParams : IHttpOrderFormPreviewParams
     {
         /// <summary>The page is a quotation (Generate Quote): the file is titled Quotation.</summary>
         public bool AsQuotation { get; set; }

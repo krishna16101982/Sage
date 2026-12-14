@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using SageAdminApi.AppFunctions;
 using SageCommonLib.Models.Interfaces;
+using SageAdminApi.Models;
 
 namespace SageAdminApi.AppFunctions.Interfaces
 {

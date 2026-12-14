@@ -68,15 +68,24 @@ namespace SageAdminApi.AppFunctions
 
         public async Task<(PagedResult<AdminLeadDto> result, IFunctionReturn functionReturn)> GetLeadsAsync(AdminLeadFilter _filter, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:AdminLead:GetLeads";
+            PagedResult<AdminLeadDto> _result = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            PaginationParams _paging = null;
+            string _search = null;
+            Microsoft.Data.SqlClient.SqlParameter _totalCount = null;
+            DataTable _dataTable = null;
+            #endregion
+
             try
             {
                 _filter ??= new AdminLeadFilter();
-                PaginationParams _paging = new Pagination().GetPagingParams(_filter, SortKeys, "leadNumber");
-                string _search = string.IsNullOrWhiteSpace(_filter.Search) ? null : "%" + _filter.Search.Trim().EscapeLike() + "%";
-                var _totalCount = IntOut("@TotalCount");
+                _paging = new Pagination().GetPagingParams(_filter, SortKeys, "leadNumber");
+                _search = string.IsNullOrWhiteSpace(_filter.Search) ? null : "%" + _filter.Search.Trim().EscapeLike() + "%";
+                _totalCount = IntOut("@TotalCount");
 
-                (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.LeadGetPaged, new[]
+                (_functionReturn, _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.LeadGetPaged, new[]
                 {
                     P("@ActorSalesUserId", null), P("@SeeAll", true), P("@Search", _search), P("@StatusId", _filter.StatusId),
                     P("@ProductId", _filter.ProductId), P("@AssignedPublicId", _filter.AssignedId), P("@GeneratedByPublicId", _filter.GeneratedById),
@@ -84,26 +93,40 @@ namespace SageAdminApi.AppFunctions
                     P("@SortBy", _paging.SortBy), P("@SortDirection", _paging.SortDirection), P("@Offset", _paging.Offset), P("@PageSize", _paging.PageSize),
                     _totalCount
                 }, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                return (new PagedResult<AdminLeadDto>
+                if (_functionReturn.Status == false)
                 {
-                    Items = _dataTable.MapRows(Map),
-                    Page = _paging.Page,
-                    PageSize = _paging.PageSize,
-                    TotalCount = OutInt(_totalCount)
-                }, _functionReturn);
+                    _result = null;
+                }
+                else
+                {
+                    _result = new PagedResult<AdminLeadDto>
+                    {
+                        Items = _dataTable.MapRows(Map),
+                        Page = _paging.Page,
+                        PageSize = _paging.PageSize,
+                        TotalCount = OutInt(_totalCount)
+                    };
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _result = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_result, _functionReturn);
         }
 
         public async Task<(AdminLeadOptions options, IFunctionReturn functionReturn)> GetOptionsAsync(CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:AdminLead:GetOptions";
+            AdminLeadOptions _options = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            DataTable _dataTable = null;
+            #endregion
+
             try
             {
                 // Fixed SQL, no input. Every product (turned-off ones too: old leads use them) and every sales user.
@@ -113,27 +136,34 @@ namespace SageAdminApi.AppFunctions
                     " UNION ALL SELECT 'SalesUser', CAST(PublicId AS VARCHAR(40)), CONCAT(FirstName, N' ', LastName), " +
                     "        CAST(CASE WHEN Status = 'Active' THEN 1 ELSE 0 END AS BIT), 0, CONCAT(FirstName, N' ', LastName) FROM dbo.SalesUsers WHERE IsDeleted = 0 " +
                     " ORDER BY List, SortOrder, SortName ";
-                (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(_sql, null, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                var _options = new AdminLeadOptions();
-                foreach (DataRow _row in _dataTable.Rows)
+                (_functionReturn, _dataTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(_sql, null, _methodName, _ct);
+                if (_functionReturn.Status == false)
                 {
-                    var _option = new AdminLeadOption { Id = _row.GetText("Id").ToLowerInvariant(), Name = _row.GetText("Name"), IsActive = _row.GetBool("IsActive") };
-                    switch (_row.GetText("List"))
+                    _options = null;
+                }
+                else
+                {
+                    _options = new AdminLeadOptions();
+                    foreach (DataRow _row in _dataTable.Rows)
                     {
-                        case "Status": _options.Statuses.Add(_option); break;
-                        case "Product": _options.Products.Add(_option); break;
-                        case "SalesUser": _options.SalesUsers.Add(_option); break;
+                        var _option = new AdminLeadOption { Id = _row.GetText("Id").ToLowerInvariant(), Name = _row.GetText("Name"), IsActive = _row.GetBool("IsActive") };
+                        switch (_row.GetText("List"))
+                        {
+                            case "Status": _options.Statuses.Add(_option); break;
+                            case "Product": _options.Products.Add(_option); break;
+                            case "SalesUser": _options.SalesUsers.Add(_option); break;
+                        }
                     }
                 }
-                return (_options, _functionReturn);
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _options = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_options, _functionReturn);
         }
     }
 }

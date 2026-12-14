@@ -164,33 +164,49 @@ namespace SageAdminApi.AppFunctions
 
         public async Task<(List<ProductCategoryDto> catalog, IFunctionReturn functionReturn)> GetCatalogAsync(bool _includeInactive, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Product:GetCatalog";
+            List<ProductCategoryDto> _catalog = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            List<ProductCategoryDto> _categories = null;
+            List<ProductDto> _products = null;
+            List<ProductPlanDto> _plans = null;
+            List<ProductModuleDto> _modules = null;
+            ILookup<long, ProductPlanDto> _plansByProduct = null;
+            ILookup<long, ProductModuleDto> _modulesByProduct = null;
+            ILookup<long, ProductDto> _productsByCategory = null;
+            #endregion
+
             try
             {
                 // The catalog is small (tens of products): read the tables and build the tree here.
-                List<ProductCategoryDto> _categories = await ReadAsync(CategoryColumns + " ORDER BY SortOrder, Name ", null, MapCategory, _ct);
-                List<ProductDto> _products = await ReadAsync(ProductColumns + " ORDER BY SortOrder, Name ", null, MapProduct, _ct);
-                List<ProductPlanDto> _plans = await ReadAsync(PlanColumns + " ORDER BY SortOrder, Price, Name ", null, MapPlan, _ct);
+                _categories = await ReadAsync(CategoryColumns + " ORDER BY SortOrder, Name ", null, MapCategory, _ct);
+                _products = await ReadAsync(ProductColumns + " ORDER BY SortOrder, Name ", null, MapProduct, _ct);
+                _plans = await ReadAsync(PlanColumns + " ORDER BY SortOrder, Price, Name ", null, MapPlan, _ct);
 
-                List<ProductModuleDto> _modules = await ReadAsync(ModuleColumns + " ORDER BY SortOrder, Name ", null, MapModule, _ct);
+                _modules = await ReadAsync(ModuleColumns + " ORDER BY SortOrder, Name ", null, MapModule, _ct);
 
-                ILookup<long, ProductPlanDto> _plansByProduct = _plans.Where(p => _includeInactive || p.IsActive).ToLookup(p => p.ProductId);
-                ILookup<long, ProductModuleDto> _modulesByProduct = _modules.Where(m => _includeInactive || m.IsActive).ToLookup(m => m.ProductId);
+                _plansByProduct = _plans.Where(p => _includeInactive || p.IsActive).ToLookup(p => p.ProductId);
+                _modulesByProduct = _modules.Where(m => _includeInactive || m.IsActive).ToLookup(m => m.ProductId);
                 foreach (ProductDto _product in _products)
                 {
                     _product.Plans = _plansByProduct[_product.Id].ToList();
                     _product.Modules = _modulesByProduct[_product.Id].ToList();
                 }
-                ILookup<long, ProductDto> _productsByCategory = _products.Where(p => _includeInactive || p.IsActive).ToLookup(p => p.CategoryId);
+                _productsByCategory = _products.Where(p => _includeInactive || p.IsActive).ToLookup(p => p.CategoryId);
                 foreach (ProductCategoryDto _category in _categories) _category.Products = _productsByCategory[_category.Id].ToList();
 
-                return (_categories.Where(c => _includeInactive || c.IsActive).ToList(), new FunctionReturn { MethodName = _methodName });
+                _catalog = _categories.Where(c => _includeInactive || c.IsActive).ToList();
+                _functionReturn = new FunctionReturn { MethodName = _methodName };
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _catalog = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_catalog, _functionReturn);
         }
 
         public async Task<(ProductCategoryDto category, IFunctionReturn functionReturn)> CreateCategoryAsync(HttpProductCategoryPostParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
@@ -199,27 +215,44 @@ namespace SageAdminApi.AppFunctions
             string _methodName = "F:Product:CreateCategory";
             IFunctionReturn _functionReturn;
             long _id;
+            ProductCategoryDto _category = null;
+            ProductCategoryDto _created = null;
             #endregion
+
             try
             {
                 _functionReturn = ApplicationValidationFunctions.ValidateProductCategory(_params?.Code, true, _params?.Name, _params?.Description, _methodName);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                (_functionReturn, _id) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.ProductCategoryCreate, new[]
+                if (_functionReturn.Status == false)
                 {
-                    P("@Code", _params.Code.Trim()), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description)), P("@SortOrder", _params.SortOrder), P("@ActorUserId", _actorUserId)
-                }, _methodName, null, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                ProductCategoryDto _created = await GetCategoryByIdAsync(_id, _ct);
-                await AuditAsync(_actorUserId, ApplicationEnumeration.AuditAction.Create, ApplicationEnumeration.ObjectType.ProductCategory, _id, null, Snapshot(_created), _ipAddress, _ct);
-                return (_created, Ok(_methodName, "Category created.", Constants.HttpStatusCodes.Created));
+                    _category = null;
+                }
+                else
+                {
+                    (_functionReturn, _id) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.ProductCategoryCreate, new[]
+                    {
+                        P("@Code", _params.Code.Trim()), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description)), P("@SortOrder", _params.SortOrder), P("@ActorUserId", _actorUserId)
+                    }, _methodName, null, _ct);
+                    if (_functionReturn.Status == false)
+                    {
+                        _category = null;
+                    }
+                    else
+                    {
+                        _created = await GetCategoryByIdAsync(_id, _ct);
+                        await AuditAsync(_actorUserId, ApplicationEnumeration.AuditAction.Create, ApplicationEnumeration.ObjectType.ProductCategory, _id, null, Snapshot(_created), _ipAddress, _ct);
+                        _category = _created;
+                        _functionReturn = Ok(_methodName, "Category created.", Constants.HttpStatusCodes.Created);
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _category = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_category, _functionReturn);
         }
 
         public async Task<(ProductCategoryDto category, IFunctionReturn functionReturn)> UpdateCategoryAsync(long _id, HttpProductCategoryPutParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
@@ -227,56 +260,94 @@ namespace SageAdminApi.AppFunctions
             #region Local Variables
             string _methodName = "F:Product:UpdateCategory";
             IFunctionReturn _functionReturn;
+            ProductCategoryDto _category = null;
+            ProductCategoryDto _existing = null;
+            ProductCategoryDto _updated = null;
             #endregion
+
             try
             {
                 _functionReturn = ApplicationValidationFunctions.ValidateProductCategory(null, false, _params?.Name, _params?.Description, _methodName);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                ProductCategoryDto _existing = await GetCategoryByIdAsync(_id, _ct);
-                if (_existing == null) return (null, ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.CategoryNotFound, _methodName));
-
-                (_functionReturn, _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.ProductCategoryUpdate, new[]
+                if (_functionReturn.Status == false)
                 {
-                    P("@Id", _id), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description)), P("@SortOrder", _params.SortOrder),
-                    P("@IsActive", _params.IsActive), P("@ActorUserId", _actorUserId)
-                }, _methodName, null, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                ProductCategoryDto _updated = await GetCategoryByIdAsync(_id, _ct);
-                await AuditAsync(_actorUserId, _existing.IsActive != _updated.IsActive ? ApplicationEnumeration.AuditAction.StatusChange : ApplicationEnumeration.AuditAction.Update,
-                    ApplicationEnumeration.ObjectType.ProductCategory, _id, Snapshot(_existing), Snapshot(_updated), _ipAddress, _ct);
-                return (_updated, Ok(_methodName, "Category updated."));
+                    _category = null;
+                }
+                else
+                {
+                    _existing = await GetCategoryByIdAsync(_id, _ct);
+                    if (_existing == null)
+                    {
+                        _category = null;
+                        _functionReturn = ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.CategoryNotFound, _methodName);
+                    }
+                    else
+                    {
+                        (_functionReturn, _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.ProductCategoryUpdate, new[]
+                        {
+                            P("@Id", _id), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description)), P("@SortOrder", _params.SortOrder),
+                            P("@IsActive", _params.IsActive), P("@ActorUserId", _actorUserId)
+                        }, _methodName, null, _ct);
+                        if (_functionReturn.Status == false)
+                        {
+                            _category = null;
+                        }
+                        else
+                        {
+                            _updated = await GetCategoryByIdAsync(_id, _ct);
+                            await AuditAsync(_actorUserId, _existing.IsActive != _updated.IsActive ? ApplicationEnumeration.AuditAction.StatusChange : ApplicationEnumeration.AuditAction.Update,
+                                ApplicationEnumeration.ObjectType.ProductCategory, _id, Snapshot(_existing), Snapshot(_updated), _ipAddress, _ct);
+                            _category = _updated;
+                            _functionReturn = Ok(_methodName, "Category updated.");
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _category = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_category, _functionReturn);
         }
 
         public async Task<(ProductOptions options, IFunctionReturn functionReturn)> GetProductOptionsAsync(CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Product:GetOptions";
+            ProductOptions _options = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            DataTable _dataTable = null;
+            #endregion
+
             try
             {
-                (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
+                (_functionReturn, _dataTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
                     " SELECT Id, MasterType, Name, IsActive FROM dbo.MasterValues WHERE MasterType IN ('SolutionArea', 'Distributor') ORDER BY SortOrder, Name ",
                     null, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-                var _options = new ProductOptions();
-                foreach (DataRow _row in _dataTable.Rows)
+                if (_functionReturn.Status == false)
                 {
-                    var _value = new ProductListOption { Id = _row.GetInt("Id"), Name = _row.GetText("Name"), IsActive = _row.GetBool("IsActive") };
-                    (_row.GetText("MasterType") == "SolutionArea" ? _options.SolutionAreas : _options.Distributors).Add(_value);
+                    _options = null;
                 }
-                return (_options, _functionReturn);
+                else
+                {
+                    _options = new ProductOptions();
+                    foreach (DataRow _row in _dataTable.Rows)
+                    {
+                        var _value = new ProductListOption { Id = _row.GetInt("Id"), Name = _row.GetText("Name"), IsActive = _row.GetBool("IsActive") };
+                        (_row.GetText("MasterType") == "SolutionArea" ? _options.SolutionAreas : _options.Distributors).Add(_value);
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _options = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_options, _functionReturn);
         }
 
         public async Task<(ProductDto product, IFunctionReturn functionReturn)> CreateProductAsync(HttpProductPostParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
@@ -285,30 +356,47 @@ namespace SageAdminApi.AppFunctions
             string _methodName = "F:Product:CreateProduct";
             IFunctionReturn _functionReturn;
             long _id;
+            ProductDto _product = null;
+            ProductDto _created = null;
             #endregion
+
             try
             {
                 _functionReturn = ApplicationValidationFunctions.ValidateProduct(_params?.CategoryId ?? 0, _params?.Code, true, _params?.Name, _params?.Description, _methodName);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                // The procedure checks the category (exists, active) and duplicates under one lock.
-                (_functionReturn, _id) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.ProductCreate, new[]
+                if (_functionReturn.Status == false)
                 {
-                    P("@CategoryId", _params.CategoryId), P("@Code", _params.Code.Trim()), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description)),
-                    P("@SortOrder", _params.SortOrder), P("@ActorUserId", _actorUserId), P("@UnitName", UnitName(_params.UnitName)),
-                    P("@SolutionAreaId", ListValueId(_params.SolutionAreaId)), P("@DistributorId", ListValueId(_params.DistributorId))
-                }, _methodName, null, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                ProductDto _created = await GetProductByIdAsync(_id, _ct);
-                await AuditAsync(_actorUserId, ApplicationEnumeration.AuditAction.Create, ApplicationEnumeration.ObjectType.Product, _id, null, Snapshot(_created), _ipAddress, _ct);
-                return (_created, Ok(_methodName, "Product created.", Constants.HttpStatusCodes.Created));
+                    _product = null;
+                }
+                else
+                {
+                    // The procedure checks the category (exists, active) and duplicates under one lock.
+                    (_functionReturn, _id) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.ProductCreate, new[]
+                    {
+                        P("@CategoryId", _params.CategoryId), P("@Code", _params.Code.Trim()), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description)),
+                        P("@SortOrder", _params.SortOrder), P("@ActorUserId", _actorUserId), P("@UnitName", UnitName(_params.UnitName)),
+                        P("@SolutionAreaId", ListValueId(_params.SolutionAreaId)), P("@DistributorId", ListValueId(_params.DistributorId))
+                    }, _methodName, null, _ct);
+                    if (_functionReturn.Status == false)
+                    {
+                        _product = null;
+                    }
+                    else
+                    {
+                        _created = await GetProductByIdAsync(_id, _ct);
+                        await AuditAsync(_actorUserId, ApplicationEnumeration.AuditAction.Create, ApplicationEnumeration.ObjectType.Product, _id, null, Snapshot(_created), _ipAddress, _ct);
+                        _product = _created;
+                        _functionReturn = Ok(_methodName, "Product created.", Constants.HttpStatusCodes.Created);
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _product = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_product, _functionReturn);
         }
 
         public async Task<(ProductDto product, IFunctionReturn functionReturn)> UpdateProductAsync(long _id, HttpProductPutParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
@@ -316,33 +404,57 @@ namespace SageAdminApi.AppFunctions
             #region Local Variables
             string _methodName = "F:Product:UpdateProduct";
             IFunctionReturn _functionReturn;
+            ProductDto _product = null;
+            ProductDto _existing = null;
+            ProductDto _updated = null;
             #endregion
+
             try
             {
                 _functionReturn = ApplicationValidationFunctions.ValidateProduct(_params?.CategoryId ?? 0, null, false, _params?.Name, _params?.Description, _methodName);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                ProductDto _existing = await GetProductByIdAsync(_id, _ct);
-                if (_existing == null) return (null, ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.ProductNotFound, _methodName));
-
-                (_functionReturn, _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.ProductUpdate, new[]
+                if (_functionReturn.Status == false)
                 {
-                    P("@Id", _id), P("@CategoryId", _params.CategoryId), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description)),
-                    P("@SortOrder", _params.SortOrder), P("@IsActive", _params.IsActive), P("@ActorUserId", _actorUserId), P("@UnitName", UnitName(_params.UnitName)),
-                    P("@SolutionAreaId", ListValueId(_params.SolutionAreaId)), P("@DistributorId", ListValueId(_params.DistributorId))
-                }, _methodName, null, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                ProductDto _updated = await GetProductByIdAsync(_id, _ct);
-                await AuditAsync(_actorUserId, _existing.IsActive != _updated.IsActive ? ApplicationEnumeration.AuditAction.StatusChange : ApplicationEnumeration.AuditAction.Update,
-                    ApplicationEnumeration.ObjectType.Product, _id, Snapshot(_existing), Snapshot(_updated), _ipAddress, _ct);
-                return (_updated, Ok(_methodName, "Product updated."));
+                    _product = null;
+                }
+                else
+                {
+                    _existing = await GetProductByIdAsync(_id, _ct);
+                    if (_existing == null)
+                    {
+                        _product = null;
+                        _functionReturn = ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.ProductNotFound, _methodName);
+                    }
+                    else
+                    {
+                        (_functionReturn, _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.ProductUpdate, new[]
+                        {
+                            P("@Id", _id), P("@CategoryId", _params.CategoryId), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description)),
+                            P("@SortOrder", _params.SortOrder), P("@IsActive", _params.IsActive), P("@ActorUserId", _actorUserId), P("@UnitName", UnitName(_params.UnitName)),
+                            P("@SolutionAreaId", ListValueId(_params.SolutionAreaId)), P("@DistributorId", ListValueId(_params.DistributorId))
+                        }, _methodName, null, _ct);
+                        if (_functionReturn.Status == false)
+                        {
+                            _product = null;
+                        }
+                        else
+                        {
+                            _updated = await GetProductByIdAsync(_id, _ct);
+                            await AuditAsync(_actorUserId, _existing.IsActive != _updated.IsActive ? ApplicationEnumeration.AuditAction.StatusChange : ApplicationEnumeration.AuditAction.Update,
+                                ApplicationEnumeration.ObjectType.Product, _id, Snapshot(_existing), Snapshot(_updated), _ipAddress, _ct);
+                            _product = _updated;
+                            _functionReturn = Ok(_methodName, "Product updated.");
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _product = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_product, _functionReturn);
         }
 
         public async Task<(ProductPlanDto plan, IFunctionReturn functionReturn)> CreatePlanAsync(long _productId, HttpProductPlanPostParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
@@ -351,34 +463,51 @@ namespace SageAdminApi.AppFunctions
             string _methodName = "F:Product:CreatePlan";
             IFunctionReturn _functionReturn;
             long _id;
+            ProductPlanDto _plan = null;
+            ProductPlanDto _created = null;
             #endregion
+
             try
             {
                 _functionReturn = ApplicationValidationFunctions.ValidateProductPlan(_params?.Name, _params?.Description, _params?.DurationUnit, _params?.DurationCount ?? 0, _params?.Price, _params?.Cost, _methodName,
                     _params?.IncludedItemTitle, _params?.IncludedItemDescription, _params?.IncludedItemQuantity);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                (_functionReturn, _id) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.ProductPlanCreate, new[]
+                if (_functionReturn.Status == false)
                 {
-                    P("@ProductId", _productId), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description)), P("@DurationUnit", _params.DurationUnit),
-                    P("@IncludedItemTitle", Clean(_params.IncludedItemTitle)), P("@IncludedItemDescription", Clean(_params.IncludedItemDescription)),
-                    P("@IncludedItemQuantity", _params.IncludedItemQuantity),
-                    P("@IncludedUnits", _params.IncludedUnits), P("@ExtraUnitPrice", _params.IncludedUnits.HasValue ? _params.ExtraUnitPrice : null),
-                    P("@ExtraUnitCost", _params.IncludedUnits.HasValue ? _params.ExtraUnitCost : null),
-                    P("@PriceType", string.IsNullOrWhiteSpace(_params.PriceType) ? null : _params.PriceType.Trim()),
-                    P("@DurationCount", _params.DurationCount), Money("@Price", _params.Price.Value), Money("@Cost", _params.Cost.Value), P("@SortOrder", _params.SortOrder), P("@ActorUserId", _actorUserId)
-                }, _methodName, null, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                ProductPlanDto _created = await GetPlanByIdAsync(_id, _ct);
-                await AuditAsync(_actorUserId, ApplicationEnumeration.AuditAction.Create, ApplicationEnumeration.ObjectType.ProductPlan, _id, null, Snapshot(_created), _ipAddress, _ct);
-                return (_created, Ok(_methodName, "Plan created.", Constants.HttpStatusCodes.Created));
+                    _plan = null;
+                }
+                else
+                {
+                    (_functionReturn, _id) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.ProductPlanCreate, new[]
+                    {
+                        P("@ProductId", _productId), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description)), P("@DurationUnit", _params.DurationUnit),
+                        P("@IncludedItemTitle", Clean(_params.IncludedItemTitle)), P("@IncludedItemDescription", Clean(_params.IncludedItemDescription)),
+                        P("@IncludedItemQuantity", _params.IncludedItemQuantity),
+                        P("@IncludedUnits", _params.IncludedUnits), P("@ExtraUnitPrice", _params.IncludedUnits.HasValue ? _params.ExtraUnitPrice : null),
+                        P("@ExtraUnitCost", _params.IncludedUnits.HasValue ? _params.ExtraUnitCost : null),
+                        P("@PriceType", string.IsNullOrWhiteSpace(_params.PriceType) ? null : _params.PriceType.Trim()),
+                        P("@DurationCount", _params.DurationCount), Money("@Price", _params.Price.Value), Money("@Cost", _params.Cost.Value), P("@SortOrder", _params.SortOrder), P("@ActorUserId", _actorUserId)
+                    }, _methodName, null, _ct);
+                    if (_functionReturn.Status == false)
+                    {
+                        _plan = null;
+                    }
+                    else
+                    {
+                        _created = await GetPlanByIdAsync(_id, _ct);
+                        await AuditAsync(_actorUserId, ApplicationEnumeration.AuditAction.Create, ApplicationEnumeration.ObjectType.ProductPlan, _id, null, Snapshot(_created), _ipAddress, _ct);
+                        _plan = _created;
+                        _functionReturn = Ok(_methodName, "Plan created.", Constants.HttpStatusCodes.Created);
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _plan = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_plan, _functionReturn);
         }
 
         public async Task<(ProductPlanDto plan, IFunctionReturn functionReturn)> UpdatePlanAsync(long _id, HttpProductPlanPutParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
@@ -386,40 +515,64 @@ namespace SageAdminApi.AppFunctions
             #region Local Variables
             string _methodName = "F:Product:UpdatePlan";
             IFunctionReturn _functionReturn;
+            ProductPlanDto _plan = null;
+            ProductPlanDto _existing = null;
+            ProductPlanDto _updated = null;
             #endregion
+
             try
             {
                 _functionReturn = ApplicationValidationFunctions.ValidateProductPlan(_params?.Name, _params?.Description, _params?.DurationUnit, _params?.DurationCount ?? 0, _params?.Price, _params?.Cost, _methodName,
                     _params?.IncludedItemTitle, _params?.IncludedItemDescription, _params?.IncludedItemQuantity);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                ProductPlanDto _existing = await GetPlanByIdAsync(_id, _ct);
-                if (_existing == null) return (null, ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.PlanNotFound, _methodName));
-
-                (_functionReturn, _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.ProductPlanUpdate, new[]
+                if (_functionReturn.Status == false)
                 {
-                    P("@Id", _id), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description)), P("@DurationUnit", _params.DurationUnit),
-                    P("@IncludedItemTitle", Clean(_params.IncludedItemTitle)), P("@IncludedItemDescription", Clean(_params.IncludedItemDescription)),
-                    P("@IncludedItemQuantity", _params.IncludedItemQuantity),
-                    P("@IncludedUnits", _params.IncludedUnits), P("@ExtraUnitPrice", _params.IncludedUnits.HasValue ? _params.ExtraUnitPrice : null),
-                    P("@ExtraUnitCost", _params.IncludedUnits.HasValue ? _params.ExtraUnitCost : null),
-                    P("@PriceType", string.IsNullOrWhiteSpace(_params.PriceType) ? null : _params.PriceType.Trim()),
-                    P("@DurationCount", _params.DurationCount), Money("@Price", _params.Price.Value), Money("@Cost", _params.Cost.Value),
-                    P("@SortOrder", _params.SortOrder), P("@IsActive", _params.IsActive), P("@ActorUserId", _actorUserId)
-                }, _methodName, null, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                // Price-list changes are audited with the old and new price and cost.
-                ProductPlanDto _updated = await GetPlanByIdAsync(_id, _ct);
-                await AuditAsync(_actorUserId, _existing.IsActive != _updated.IsActive ? ApplicationEnumeration.AuditAction.StatusChange : ApplicationEnumeration.AuditAction.Update,
-                    ApplicationEnumeration.ObjectType.ProductPlan, _id, Snapshot(_existing), Snapshot(_updated), _ipAddress, _ct);
-                return (_updated, Ok(_methodName, "Plan updated."));
+                    _plan = null;
+                }
+                else
+                {
+                    _existing = await GetPlanByIdAsync(_id, _ct);
+                    if (_existing == null)
+                    {
+                        _plan = null;
+                        _functionReturn = ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.PlanNotFound, _methodName);
+                    }
+                    else
+                    {
+                        (_functionReturn, _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.ProductPlanUpdate, new[]
+                        {
+                            P("@Id", _id), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description)), P("@DurationUnit", _params.DurationUnit),
+                            P("@IncludedItemTitle", Clean(_params.IncludedItemTitle)), P("@IncludedItemDescription", Clean(_params.IncludedItemDescription)),
+                            P("@IncludedItemQuantity", _params.IncludedItemQuantity),
+                            P("@IncludedUnits", _params.IncludedUnits), P("@ExtraUnitPrice", _params.IncludedUnits.HasValue ? _params.ExtraUnitPrice : null),
+                            P("@ExtraUnitCost", _params.IncludedUnits.HasValue ? _params.ExtraUnitCost : null),
+                            P("@PriceType", string.IsNullOrWhiteSpace(_params.PriceType) ? null : _params.PriceType.Trim()),
+                            P("@DurationCount", _params.DurationCount), Money("@Price", _params.Price.Value), Money("@Cost", _params.Cost.Value),
+                            P("@SortOrder", _params.SortOrder), P("@IsActive", _params.IsActive), P("@ActorUserId", _actorUserId)
+                        }, _methodName, null, _ct);
+                        if (_functionReturn.Status == false)
+                        {
+                            _plan = null;
+                        }
+                        else
+                        {
+                            // Price-list changes are audited with the old and new price and cost.
+                            _updated = await GetPlanByIdAsync(_id, _ct);
+                            await AuditAsync(_actorUserId, _existing.IsActive != _updated.IsActive ? ApplicationEnumeration.AuditAction.StatusChange : ApplicationEnumeration.AuditAction.Update,
+                                ApplicationEnumeration.ObjectType.ProductPlan, _id, Snapshot(_existing), Snapshot(_updated), _ipAddress, _ct);
+                            _plan = _updated;
+                            _functionReturn = Ok(_methodName, "Plan updated.");
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _plan = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_plan, _functionReturn);
         }
 
         /// <summary>Reads a plan's seat ranges, grouped by financial year (newest first).</summary>
@@ -455,18 +608,33 @@ namespace SageAdminApi.AppFunctions
 
         public async Task<(List<PlanSeatPriceYear> years, IFunctionReturn functionReturn)> GetSeatPricesAsync(long _planId, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Product:GetSeatPrices";
+            List<PlanSeatPriceYear> _years = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            #endregion
+
             try
             {
                 if (await GetPlanByIdAsync(_planId, _ct) == null)
-                    return (null, ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.PlanNotFound, _methodName));
-                return (await ReadSeatPricesAsync(_planId, null, _ct), new FunctionReturn { MethodName = _methodName });
+                {
+                    _years = null;
+                    _functionReturn = ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.PlanNotFound, _methodName);
+                }
+                else
+                {
+                    _years = await ReadSeatPricesAsync(_planId, null, _ct);
+                    _functionReturn = new FunctionReturn { MethodName = _methodName };
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _years = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_years, _functionReturn);
         }
 
         public async Task<(PlanSeatPriceYear year, IFunctionReturn functionReturn)> SaveSeatPricesAsync(long _planId, int _fiscalYear, HttpPlanSeatPricesPutParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
@@ -474,35 +642,57 @@ namespace SageAdminApi.AppFunctions
             #region Local Variables
             string _methodName = "F:Product:SaveSeatPrices";
             IFunctionReturn _functionReturn;
+            PlanSeatPriceYear _year = null;
+            PlanSeatPriceYear _before = null;
+            string _ranges = null;
+            PlanSeatPriceYear _after = null;
             #endregion
+
             try
             {
                 _functionReturn = ApplicationValidationFunctions.ValidateSeatPrices(_fiscalYear, _params?.Ranges, _methodName);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                if (await GetPlanByIdAsync(_planId, _ct) == null)
-                    return (null, ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.PlanNotFound, _methodName));
-                PlanSeatPriceYear _before = (await ReadSeatPricesAsync(_planId, _fiscalYear, _ct)).FirstOrDefault();
-
-                // The procedure checks that the ranges start at 1 and follow on without gaps or overlaps, then replaces the year.
-                string _ranges = JsonSerializer.Serialize(_params.Ranges.Select(r => new { minSeats = r.MinSeats, maxSeats = r.MaxSeats, price = r.Price, cost = r.Cost }));
-                (_functionReturn, _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.ProductPlanSeatPriceSaveYear, new[]
+                if (_functionReturn.Status == false)
                 {
-                    P("@PlanId", _planId), P("@FiscalYear", _fiscalYear), P("@Ranges", _ranges), P("@ActorUserId", _actorUserId)
-                }, _methodName, null, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
+                    _year = null;
+                }
+                else if (await GetPlanByIdAsync(_planId, _ct) == null)
+                {
+                    _year = null;
+                    _functionReturn = ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.PlanNotFound, _methodName);
+                }
+                else
+                {
+                    _before = (await ReadSeatPricesAsync(_planId, _fiscalYear, _ct)).FirstOrDefault();
 
-                PlanSeatPriceYear _after = (await ReadSeatPricesAsync(_planId, _fiscalYear, _ct)).FirstOrDefault()
-                                           ?? new PlanSeatPriceYear { FiscalYear = _fiscalYear };
-                await AuditAsync(_actorUserId, ApplicationEnumeration.AuditAction.Update, ApplicationEnumeration.ObjectType.ProductPlan, _planId,
-                    _before == null ? null : new { SeatPrices = _before }, new { SeatPrices = _after }, _ipAddress, _ct);
-                return (_after, Ok(_methodName, _after.Ranges.Count == 0 ? $"Seat prices for FY{_fiscalYear % 100:00} removed." : $"Seat prices for FY{_fiscalYear % 100:00} saved."));
+                    // The procedure checks that the ranges start at 1 and follow on without gaps or overlaps, then replaces the year.
+                    _ranges = JsonSerializer.Serialize(_params.Ranges.Select(r => new { minSeats = r.MinSeats, maxSeats = r.MaxSeats, price = r.Price, cost = r.Cost }));
+                    (_functionReturn, _) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.ProductPlanSeatPriceSaveYear, new[]
+                    {
+                        P("@PlanId", _planId), P("@FiscalYear", _fiscalYear), P("@Ranges", _ranges), P("@ActorUserId", _actorUserId)
+                    }, _methodName, null, _ct);
+                    if (_functionReturn.Status == false)
+                    {
+                        _year = null;
+                    }
+                    else
+                    {
+                        _after = (await ReadSeatPricesAsync(_planId, _fiscalYear, _ct)).FirstOrDefault()
+                                                   ?? new PlanSeatPriceYear { FiscalYear = _fiscalYear };
+                        await AuditAsync(_actorUserId, ApplicationEnumeration.AuditAction.Update, ApplicationEnumeration.ObjectType.ProductPlan, _planId,
+                            _before == null ? null : new { SeatPrices = _before }, new { SeatPrices = _after }, _ipAddress, _ct);
+                        _year = _after;
+                        _functionReturn = Ok(_methodName, _after.Ranges.Count == 0 ? $"Seat prices for FY{_fiscalYear % 100:00} removed." : $"Seat prices for FY{_fiscalYear % 100:00} saved.");
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _year = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_year, _functionReturn);
         }
     }
 }

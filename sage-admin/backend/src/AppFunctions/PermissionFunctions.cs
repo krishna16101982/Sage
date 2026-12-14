@@ -95,8 +95,14 @@ namespace SageAdminApi.AppFunctions
         /// <summary>A 409 from a create procedure carries a generic message; replace it with the screen's own wording.</summary>
         private static IFunctionReturn WithConflictMessage(IFunctionReturn _functionReturn, string _message)
         {
+            #region Local Variables
+            IFunctionReturn _returnFunctionReturn = new FunctionReturn();
+            #endregion
+
             if (_functionReturn.HttpStatusCode == Constants.HttpStatusCodes.Conflict) _functionReturn.Message = new List<string> { _message };
-            return _functionReturn;
+            _returnFunctionReturn = _functionReturn;
+
+            return _returnFunctionReturn;
         }
 
         private async Task<ModuleDto> GetModuleByIdAsync(long _id, CancellationToken _ct)
@@ -131,68 +137,105 @@ namespace SageAdminApi.AppFunctions
         {
             #region Local Variables
             string _methodName = "F:Permission:GetPermissions";
+            PagedResult<PermissionDto> _result = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            PaginationParams _paging = null;
+            string _search = null;
+            SqlParameter _totalCount = null;
+            DataTable _dataTable = null;
             #endregion
+
             try
             {
                 _filter = _filter ?? new PermissionFilter();
-                PaginationParams _paging = new Pagination().GetPagingParams(_filter, SortKeys, "module");
+                _paging = new Pagination().GetPagingParams(_filter, SortKeys, "module");
                 // Default direction for browsing the catalogue is ascending.
                 if (string.IsNullOrWhiteSpace(_filter.SortDirection)) _paging.SortDirection = "ASC";
 
-                string _search = string.IsNullOrWhiteSpace(_filter.Search) ? null : "%" + _filter.Search.Trim().EscapeLike() + "%";
-                var _totalCount = IntOut("@TotalCount");
-                (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.PermissionGetPaged, new[]
+                _search = string.IsNullOrWhiteSpace(_filter.Search) ? null : "%" + _filter.Search.Trim().EscapeLike() + "%";
+                _totalCount = IntOut("@TotalCount");
+                (_functionReturn, _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.PermissionGetPaged, new[]
                 {
                     P("@ModuleId", _filter.ModuleId), P("@IsActive", _filter.IsActive), P("@Search", _search),
                     P("@SortBy", _paging.SortBy), P("@SortDirection", _paging.SortDirection),
                     P("@Offset", _paging.Offset), P("@PageSize", _paging.PageSize), _totalCount
                 }, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                return (new PagedResult<PermissionDto>
+                if (_functionReturn.Status == false)
                 {
-                    Items = _dataTable.MapRows(MapPermission),
-                    Page = _paging.Page,
-                    PageSize = _paging.PageSize,
-                    TotalCount = OutInt(_totalCount)
-                }, _functionReturn);
+                    _result = null;
+                }
+                else
+                {
+                    _result = new PagedResult<PermissionDto>
+                    {
+                        Items = _dataTable.MapRows(MapPermission),
+                        Page = _paging.Page,
+                        PageSize = _paging.PageSize,
+                        TotalCount = OutInt(_totalCount)
+                    };
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _result = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_result, _functionReturn);
         }
 
         public async Task<(List<ModuleDto> modules, IFunctionReturn functionReturn)> GetModulesAsync(bool _includeInactive, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Permission:GetModules";
+            List<ModuleDto> _modules = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            StringBuilder _moduleQuery = null;
+            DataTable _moduleTable = null;
+            StringBuilder _permissionQuery = null;
+            DataTable _permissionTable = null;
+            ILookup<long, PermissionDto> _byModule = null;
+            #endregion
+
             try
             {
-                StringBuilder _moduleQuery = ModuleQuery();
+                _moduleQuery = ModuleQuery();
                 _moduleQuery.Append(" WHERE (@inc = 1 OR m.IsActive = 1) ");
                 _moduleQuery.Append(" ORDER BY m.SortOrder, m.Name ");
-                (IFunctionReturn _functionReturn, DataTable _moduleTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
+                (_functionReturn, _moduleTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
                     _moduleQuery.ToString(), new[] { P("@inc", _includeInactive) }, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                StringBuilder _permissionQuery = PermissionQuery();
-                _permissionQuery.Append(" WHERE (@inc = 1 OR (p.IsActive = 1 AND m.IsActive = 1)) ");
-                _permissionQuery.Append(" ORDER BY p.Code ");
-                (_functionReturn, DataTable _permissionTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
-                    _permissionQuery.ToString(), new[] { P("@inc", _includeInactive) }, _methodName, _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                List<ModuleDto> _modules = _moduleTable.MapRows(MapModule);
-                ILookup<long, PermissionDto> _byModule = _permissionTable.MapRows(MapPermission).ToLookup(p => p.ModuleId);
-                foreach (ModuleDto _module in _modules) _module.Permissions = _byModule[_module.Id].ToList();
-                return (_modules, _functionReturn);
+                if (_functionReturn.Status == false)
+                {
+                    _modules = null;
+                }
+                else
+                {
+                    _permissionQuery = PermissionQuery();
+                    _permissionQuery.Append(" WHERE (@inc = 1 OR (p.IsActive = 1 AND m.IsActive = 1)) ");
+                    _permissionQuery.Append(" ORDER BY p.Code ");
+                    (_functionReturn, _permissionTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
+                        _permissionQuery.ToString(), new[] { P("@inc", _includeInactive) }, _methodName, _ct);
+                    if (_functionReturn.Status == false)
+                    {
+                        _modules = null;
+                    }
+                    else
+                    {
+                        _modules = _moduleTable.MapRows(MapModule);
+                        _byModule = _permissionTable.MapRows(MapPermission).ToLookup(p => p.ModuleId);
+                        foreach (ModuleDto _module in _modules) _module.Permissions = _byModule[_module.Id].ToList();
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _modules = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_modules, _functionReturn);
         }
 
         public async Task<(ModuleDto module, IFunctionReturn functionReturn)> CreateModuleAsync(HttpModulePostParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
@@ -201,30 +244,47 @@ namespace SageAdminApi.AppFunctions
             string _methodName = "F:Permission:CreateModule";
             IFunctionReturn _functionReturn;
             long _id;
+            ModuleDto _module = null;
+            ModuleDto _created = null;
             #endregion
+
             try
             {
                 _functionReturn = ApplicationValidationFunctions.ValidateModule(_params?.Code, _params?.Name, _params?.Category, _params?.MenuPath, _methodName);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                // The procedure checks and inserts under one lock; a duplicate code comes back as a 409.
-                (_functionReturn, _id) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.ModuleCreate, new[]
+                if (_functionReturn.Status == false)
                 {
-                    P("@Code", _params.Code.Trim()), P("@Name", Clean(_params.Name)), P("@Category", Clean(_params.Category)), P("@SortOrder", _params.SortOrder),
-                    P("@MenuPath", string.IsNullOrWhiteSpace(_params.MenuPath) ? null : _params.MenuPath.Trim())
-                }, _methodName, "Module created.", _ct);
-                if (!_functionReturn.Status) return (null, WithConflictMessage(_functionReturn, ApplicationConstants.ValidationMessages.ModuleCodeExists));
-
-                ModuleDto _created = await GetModuleByIdAsync(_id, _ct);
-                await _auditFunctions.LogAsync(_actorUserId, ApplicationEnumeration.AuditAction.Create.ToString(), ApplicationEnumeration.ObjectType.Module.ToString(), _id.ToString(), null, Snapshot(_created), _ipAddress, _ct);
-                _functionReturn.HttpStatusCode = Constants.HttpStatusCodes.Created;
-                return (_created, _functionReturn);
+                    _module = null;
+                }
+                else
+                {
+                    // The procedure checks and inserts under one lock; a duplicate code comes back as a 409.
+                    (_functionReturn, _id) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.ModuleCreate, new[]
+                    {
+                        P("@Code", _params.Code.Trim()), P("@Name", Clean(_params.Name)), P("@Category", Clean(_params.Category)), P("@SortOrder", _params.SortOrder),
+                        P("@MenuPath", string.IsNullOrWhiteSpace(_params.MenuPath) ? null : _params.MenuPath.Trim())
+                    }, _methodName, "Module created.", _ct);
+                    if (_functionReturn.Status == false)
+                    {
+                        _module = null;
+                        _functionReturn = WithConflictMessage(_functionReturn, ApplicationConstants.ValidationMessages.ModuleCodeExists);
+                    }
+                    else
+                    {
+                        _created = await GetModuleByIdAsync(_id, _ct);
+                        await _auditFunctions.LogAsync(_actorUserId, ApplicationEnumeration.AuditAction.Create.ToString(), ApplicationEnumeration.ObjectType.Module.ToString(), _id.ToString(), null, Snapshot(_created), _ipAddress, _ct);
+                        _functionReturn.HttpStatusCode = Constants.HttpStatusCodes.Created;
+                        _module = _created;
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _module = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_module, _functionReturn);
         }
 
         public async Task<(ModuleDto module, IFunctionReturn functionReturn)> UpdateModuleAsync(long _id, HttpModulePutParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
@@ -233,39 +293,71 @@ namespace SageAdminApi.AppFunctions
             string _methodName = "F:Permission:UpdateModule";
             IFunctionReturn _functionReturn;
             long _retValue;
+            ModuleDto _module = null;
+            ModuleDto _existing = null;
+            bool _activeChanged = false;
+            ModuleDto _updated = null;
             #endregion
+
             try
             {
                 _functionReturn = ApplicationValidationFunctions.ValidateModuleUpdate(_params?.Name, _params?.Category, _params?.MenuPath, _methodName);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                ModuleDto _existing = await GetModuleByIdAsync(_id, _ct);
-                if (_existing == null) return (null, ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.ModuleNotFound, _methodName));
-                if (_existing.IsSystem && !_params.IsActive) return (null, ApplicationCommonFunctions.BadRequest(ApplicationConstants.ValidationMessages.SystemModuleDeactivate, _methodName));
-
-                bool _activeChanged = _existing.IsActive != _params.IsActive;
-
-                // When the active flag changes, the procedure bumps the permission version of every user who holds one of the
-                // module's permissions, so their tokens are re-evaluated on the next request.
-                (_functionReturn, _retValue) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.ModuleUpdate, new[]
+                if (_functionReturn.Status == false)
                 {
-                    P("@Id", _id), P("@Name", Clean(_params.Name)), P("@Category", Clean(_params.Category)), P("@SortOrder", _params.SortOrder), P("@IsActive", _params.IsActive),
-                    // Not sent = keep the current link (older clients do not know the field); empty = remove it.
-                    P("@MenuPath", _params.MenuPath == null ? _existing.MenuPath : (string.IsNullOrWhiteSpace(_params.MenuPath) ? null : _params.MenuPath.Trim()))
-                }, _methodName, "Module updated.", _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-                if (_retValue == 0) return (null, ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.ModuleNotFound, _methodName));
+                    _module = null;
+                }
+                else
+                {
+                    _existing = await GetModuleByIdAsync(_id, _ct);
+                    if (_existing == null)
+                    {
+                        _module = null;
+                        _functionReturn = ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.ModuleNotFound, _methodName);
+                    }
+                    else if (_existing.IsSystem && !_params.IsActive)
+                    {
+                        _module = null;
+                        _functionReturn = ApplicationCommonFunctions.BadRequest(ApplicationConstants.ValidationMessages.SystemModuleDeactivate, _methodName);
+                    }
+                    else
+                    {
+                        _activeChanged = _existing.IsActive != _params.IsActive;
 
-                ModuleDto _updated = await GetModuleByIdAsync(_id, _ct);
-                await _auditFunctions.LogAsync(_actorUserId, (_activeChanged ? ApplicationEnumeration.AuditAction.StatusChange : ApplicationEnumeration.AuditAction.Update).ToString(),
-                    ApplicationEnumeration.ObjectType.Module.ToString(), _id.ToString(), Snapshot(_existing), Snapshot(_updated), _ipAddress, _ct);
-                return (_updated, _functionReturn);
+                        // When the active flag changes, the procedure bumps the permission version of every user who holds one of the
+                        // module's permissions, so their tokens are re-evaluated on the next request.
+                        (_functionReturn, _retValue) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.ModuleUpdate, new[]
+                        {
+                            P("@Id", _id), P("@Name", Clean(_params.Name)), P("@Category", Clean(_params.Category)), P("@SortOrder", _params.SortOrder), P("@IsActive", _params.IsActive),
+                            // Not sent = keep the current link (older clients do not know the field); empty = remove it.
+                            P("@MenuPath", _params.MenuPath == null ? _existing.MenuPath : (string.IsNullOrWhiteSpace(_params.MenuPath) ? null : _params.MenuPath.Trim()))
+                        }, _methodName, "Module updated.", _ct);
+                        if (_functionReturn.Status == false)
+                        {
+                            _module = null;
+                        }
+                        else if (_retValue == 0)
+                        {
+                            _module = null;
+                            _functionReturn = ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.ModuleNotFound, _methodName);
+                        }
+                        else
+                        {
+                            _updated = await GetModuleByIdAsync(_id, _ct);
+                            await _auditFunctions.LogAsync(_actorUserId, (_activeChanged ? ApplicationEnumeration.AuditAction.StatusChange : ApplicationEnumeration.AuditAction.Update).ToString(),
+                                ApplicationEnumeration.ObjectType.Module.ToString(), _id.ToString(), Snapshot(_existing), Snapshot(_updated), _ipAddress, _ct);
+                            _module = _updated;
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _module = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_module, _functionReturn);
         }
 
         public async Task<(PermissionDto permission, IFunctionReturn functionReturn)> CreatePermissionAsync(HttpPermissionPostParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
@@ -274,38 +366,69 @@ namespace SageAdminApi.AppFunctions
             string _methodName = "F:Permission:CreatePermission";
             IFunctionReturn _functionReturn;
             long _id;
+            PermissionDto _permission = null;
+            ModuleDto _module = null;
+            PermissionDto _created = null;
             #endregion
+
             try
             {
                 _functionReturn = ApplicationValidationFunctions.ValidatePermission(_params?.Action, _params?.Name, _params?.Description, _methodName);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                ModuleDto _module = await GetModuleByIdAsync(_params.ModuleId, _ct);
-                if (_module == null) return (null, ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.ModuleNotFound, _methodName));
-                if (!_module.IsActive) return (null, ApplicationCommonFunctions.BadRequest(ApplicationConstants.ValidationMessages.ModuleInactive, _methodName));
-
-                // The procedure builds Code = Module.Action, then checks and inserts under one lock; a duplicate comes back as a 409.
-                (_functionReturn, _id) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.PermissionCreate, new[]
+                if (_functionReturn.Status == false)
                 {
-                    P("@ModuleId", _module.Id), P("@Action", _params.Action.Trim()), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description))
-                }, _methodName, "Permission created.", _ct);
-                if (!_functionReturn.Status)
-                {
-                    if (_functionReturn.HttpStatusCode == Constants.HttpStatusCodes.NotFound)
-                        return (null, ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.ModuleNotFound, _methodName));
-                    return (null, WithConflictMessage(_functionReturn, ApplicationConstants.ValidationMessages.PermissionCodeExists));
+                    _permission = null;
                 }
-
-                PermissionDto _created = await GetPermissionByIdAsync(_id, _ct);
-                await _auditFunctions.LogAsync(_actorUserId, ApplicationEnumeration.AuditAction.Create.ToString(), ApplicationEnumeration.ObjectType.Permission.ToString(), _id.ToString(), null, Snapshot(_created), _ipAddress, _ct);
-                _functionReturn.HttpStatusCode = Constants.HttpStatusCodes.Created;
-                return (_created, _functionReturn);
+                else
+                {
+                    _module = await GetModuleByIdAsync(_params.ModuleId, _ct);
+                    if (_module == null)
+                    {
+                        _permission = null;
+                        _functionReturn = ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.ModuleNotFound, _methodName);
+                    }
+                    else if (!_module.IsActive)
+                    {
+                        _permission = null;
+                        _functionReturn = ApplicationCommonFunctions.BadRequest(ApplicationConstants.ValidationMessages.ModuleInactive, _methodName);
+                    }
+                    else
+                    {
+                        // The procedure builds Code = Module.Action, then checks and inserts under one lock; a duplicate comes back as a 409.
+                        (_functionReturn, _id) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.PermissionCreate, new[]
+                        {
+                            P("@ModuleId", _module.Id), P("@Action", _params.Action.Trim()), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description))
+                        }, _methodName, "Permission created.", _ct);
+                        if (_functionReturn.Status == false)
+                        {
+                            if (_functionReturn.HttpStatusCode == Constants.HttpStatusCodes.NotFound)
+                            {
+                                _permission = null;
+                                _functionReturn = ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.ModuleNotFound, _methodName);
+                            }
+                            else
+                            {
+                                _permission = null;
+                                _functionReturn = WithConflictMessage(_functionReturn, ApplicationConstants.ValidationMessages.PermissionCodeExists);
+                            }
+                        }
+                        else
+                        {
+                            _created = await GetPermissionByIdAsync(_id, _ct);
+                            await _auditFunctions.LogAsync(_actorUserId, ApplicationEnumeration.AuditAction.Create.ToString(), ApplicationEnumeration.ObjectType.Permission.ToString(), _id.ToString(), null, Snapshot(_created), _ipAddress, _ct);
+                            _functionReturn.HttpStatusCode = Constants.HttpStatusCodes.Created;
+                            _permission = _created;
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _permission = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_permission, _functionReturn);
         }
 
         public async Task<(PermissionDto permission, IFunctionReturn functionReturn)> UpdatePermissionAsync(long _id, HttpPermissionPutParams _params, long? _actorUserId, string _ipAddress, CancellationToken _ct = default)
@@ -314,36 +437,68 @@ namespace SageAdminApi.AppFunctions
             string _methodName = "F:Permission:UpdatePermission";
             IFunctionReturn _functionReturn;
             long _retValue;
+            PermissionDto _permission = null;
+            PermissionDto _existing = null;
+            bool _activeChanged = false;
+            PermissionDto _updated = null;
             #endregion
+
             try
             {
                 _functionReturn = ApplicationValidationFunctions.ValidatePermissionUpdate(_params?.Name, _params?.Description, _methodName);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-
-                PermissionDto _existing = await GetPermissionByIdAsync(_id, _ct);
-                if (_existing == null) return (null, ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.PermissionNotFound, _methodName));
-                if (_existing.IsSystem && !_params.IsActive) return (null, ApplicationCommonFunctions.BadRequest(ApplicationConstants.ValidationMessages.SystemPermissionDeactivate, _methodName));
-
-                bool _activeChanged = _existing.IsActive != _params.IsActive;
-
-                // The procedure also bumps the permission version of users holding it when the active flag changes.
-                (_functionReturn, _retValue) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.PermissionUpdate, new[]
+                if (_functionReturn.Status == false)
                 {
-                    P("@Id", _id), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description)), P("@IsActive", _params.IsActive)
-                }, _methodName, "Permission updated.", _ct);
-                if (!_functionReturn.Status) return (null, _functionReturn);
-                if (_retValue == 0) return (null, ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.PermissionNotFound, _methodName));
+                    _permission = null;
+                }
+                else
+                {
+                    _existing = await GetPermissionByIdAsync(_id, _ct);
+                    if (_existing == null)
+                    {
+                        _permission = null;
+                        _functionReturn = ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.PermissionNotFound, _methodName);
+                    }
+                    else if (_existing.IsSystem && !_params.IsActive)
+                    {
+                        _permission = null;
+                        _functionReturn = ApplicationCommonFunctions.BadRequest(ApplicationConstants.ValidationMessages.SystemPermissionDeactivate, _methodName);
+                    }
+                    else
+                    {
+                        _activeChanged = _existing.IsActive != _params.IsActive;
 
-                PermissionDto _updated = await GetPermissionByIdAsync(_id, _ct);
-                await _auditFunctions.LogAsync(_actorUserId, (_activeChanged ? ApplicationEnumeration.AuditAction.StatusChange : ApplicationEnumeration.AuditAction.Update).ToString(),
-                    ApplicationEnumeration.ObjectType.Permission.ToString(), _id.ToString(), Snapshot(_existing), Snapshot(_updated), _ipAddress, _ct);
-                return (_updated, _functionReturn);
+                        // The procedure also bumps the permission version of users holding it when the active flag changes.
+                        (_functionReturn, _retValue) = await _databaseFunctions.ExecuteProcedureWriteAsync(SP.PermissionUpdate, new[]
+                        {
+                            P("@Id", _id), P("@Name", Clean(_params.Name)), P("@Description", Clean(_params.Description)), P("@IsActive", _params.IsActive)
+                        }, _methodName, "Permission updated.", _ct);
+                        if (_functionReturn.Status == false)
+                        {
+                            _permission = null;
+                        }
+                        else if (_retValue == 0)
+                        {
+                            _permission = null;
+                            _functionReturn = ApplicationCommonFunctions.NotFound(ApplicationConstants.ValidationMessages.PermissionNotFound, _methodName);
+                        }
+                        else
+                        {
+                            _updated = await GetPermissionByIdAsync(_id, _ct);
+                            await _auditFunctions.LogAsync(_actorUserId, (_activeChanged ? ApplicationEnumeration.AuditAction.StatusChange : ApplicationEnumeration.AuditAction.Update).ToString(),
+                                ApplicationEnumeration.ObjectType.Permission.ToString(), _id.ToString(), Snapshot(_existing), Snapshot(_updated), _ipAddress, _ct);
+                            _permission = _updated;
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _permission = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_permission, _functionReturn);
         }
     }
 }

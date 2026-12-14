@@ -32,86 +32,208 @@ namespace SageAdminApi.Controllers
         /// <summary>Paged list: search, status, groupId, sort.</summary>
         [HttpGet]
         [RequirePermission(PermissionConstants.AdminUserView)]
-        public Task<IActionResult> GetAdminUsers([FromQuery] AdminUserFilter _filter, CancellationToken _ct)
+        public async Task<IActionResult> GetAdminUsers([FromQuery] AdminUserFilter _filter, CancellationToken _ct)
         {
             //*************************************************************
             // Required Permission: AdminUser.View
             //*************************************************************
-            return RunAsync<PagedResult<AdminUserDto>>("C:AdminUsers:GetAdminUsers", () => _adminUserFunctions.GetAdminUsersAsync(_filter, _ct));
+            string _methodName = "C:AdminUsers:GetAdminUsers";
+            try
+            {
+                (PagedResult<AdminUserDto> _result, IFunctionReturn _functionReturn) = await _adminUserFunctions.GetAdminUsersAsync(_filter, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
         }
 
         /// <summary>Active permission groups, for the group drop-down (does not need Group.View).</summary>
         [HttpGet]
         [Route("groups")]
         [RequirePermission(PermissionConstants.AdminUserView)]
-        public Task<IActionResult> GetGroupOptions(CancellationToken _ct)
+        public async Task<IActionResult> GetGroupOptions(CancellationToken _ct)
         {
             //*************************************************************
             // Required Permission: AdminUser.View
             //*************************************************************
-            return RunAsync<List<GroupOption>>("C:AdminUsers:GetGroupOptions", () => _adminUserFunctions.GetGroupOptionsAsync(_ct));
+            string _methodName = "C:AdminUsers:GetGroupOptions";
+            try
+            {
+                (List<GroupOption> _result, IFunctionReturn _functionReturn) = await _adminUserFunctions.GetGroupOptionsAsync(_ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
         }
 
         [HttpGet]
         [Route("{id:guid}")]
         [RequirePermission(PermissionConstants.AdminUserView)]
-        public Task<IActionResult> GetAdminUser(Guid id, CancellationToken _ct)
+        public async Task<IActionResult> GetAdminUser(Guid id, CancellationToken _ct)
         {
             //*************************************************************
             // Required Permission: AdminUser.View
             //*************************************************************
-            return RunAsync<AdminUserDto>("C:AdminUsers:GetAdminUser", () => _adminUserFunctions.GetAdminUserAsync(id, _ct));
+            string _methodName = "C:AdminUsers:GetAdminUser";
+            try
+            {
+                (AdminUserDto _result, IFunctionReturn _functionReturn) = await _adminUserFunctions.GetAdminUserAsync(id, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
         }
 
         /// <summary>Create an admin user with a group and a temporary password.</summary>
         [HttpPost]
         [RequirePermission(PermissionConstants.AdminUserAdd)]
-        public Task<IActionResult> CreateAdminUser([FromBody] HttpAdminUserPostParams _params, CancellationToken _ct)
+        public async Task<IActionResult> CreateAdminUser([FromBody] HttpAdminUserPostParams _params, CancellationToken _ct)
         {
             //*************************************************************
             // Required Permission: AdminUser.Add
             //*************************************************************
-            return RunAsync<AdminUserDto>("C:AdminUsers:CreateAdminUser", async () => await _adminUserFunctions.CreateAdminUserAsync(_params, await ActorIdAsync(_ct), ClientIp, _ct));
+            string _methodName = "C:AdminUsers:CreateAdminUser";
+            try
+            {
+                (AdminUserDto _result, IFunctionReturn _functionReturn) = await _adminUserFunctions.CreateAdminUserAsync(_params, await ActorIdAsync(_ct), ClientIp, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
         }
 
         /// <summary>Edit details and group. The username never changes.</summary>
         [HttpPut]
         [Route("{id:guid}")]
         [RequirePermission(PermissionConstants.AdminUserEdit)]
-        public Task<IActionResult> UpdateAdminUser(Guid id, [FromBody] HttpAdminUserPutParams _params, CancellationToken _ct)
+        public async Task<IActionResult> UpdateAdminUser(Guid id, [FromBody] HttpAdminUserPutParams _params, CancellationToken _ct)
         {
             //*************************************************************
             // Required Permission: AdminUser.Edit
             //*************************************************************
-            return RunAsync<AdminUserDto>("C:AdminUsers:UpdateAdminUser", async () => await _adminUserFunctions.UpdateAdminUserAsync(id, _params, await ActorIdAsync(_ct), ClientIp, _ct));
+            string _methodName = "C:AdminUsers:UpdateAdminUser";
+            try
+            {
+                (AdminUserDto _result, IFunctionReturn _functionReturn) = await _adminUserFunctions.UpdateAdminUserAsync(id, _params, await ActorIdAsync(_ct), ClientIp, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
         }
 
         /// <summary>Activate (also clears a lockout) or deactivate (ends their sessions).</summary>
         [HttpPut]
         [Route("{id:guid}/status")]
         [RequirePermission(PermissionConstants.AdminUserChangeStatus)]
-        public Task<IActionResult> SetStatus(Guid id, [FromBody] HttpUserStatusParams _params, CancellationToken _ct)
+        public async Task<IActionResult> SetStatus(Guid id, [FromBody] HttpUserStatusParams _params, CancellationToken _ct)
         {
             //*************************************************************
             // Required Permission: AdminUser.ChangeStatus
             //*************************************************************
-            return RunAsync<AdminUserDto>("C:AdminUsers:SetStatus", async () => await _adminUserFunctions.SetStatusAsync(id, _params, await ActorIdAsync(_ct), ClientIp, _ct));
+            string _methodName = "C:AdminUsers:SetStatus";
+            try
+            {
+                (AdminUserDto _result, IFunctionReturn _functionReturn) = await _adminUserFunctions.SetStatusAsync(id, _params, await ActorIdAsync(_ct), ClientIp, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
         }
 
         /// <summary>Set a temporary password for another admin user; they must change it at next sign-in.</summary>
         [HttpPost]
         [Route("{id:guid}/reset-password")]
         [RequirePermission(PermissionConstants.AdminUserResetPassword)]
-        public Task<IActionResult> ResetPassword(Guid id, [FromBody] HttpSalesUserPasswordParams _params, CancellationToken _ct)
+        public async Task<IActionResult> ResetPassword(Guid id, [FromBody] HttpSalesUserPasswordParams _params, CancellationToken _ct)
         {
             //*************************************************************
             // Required Permission: AdminUser.ResetPassword
             //*************************************************************
-            return RunAsync<object>("C:AdminUsers:ResetPassword", async () =>
+            string _methodName = "C:AdminUsers:ResetPassword";
+            try
             {
                 IFunctionReturn _functionReturn = await _adminUserFunctions.ResetPasswordAsync(id, _params, await ActorIdAsync(_ct), ClientIp, _ct);
-                return (null, _functionReturn);
-            });
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult<object>(null, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
         }
     }
 }

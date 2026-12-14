@@ -201,6 +201,8 @@ export class SalesOrderForm implements OnInit {
   readonly options = signal<OrderFormOptions | null>(null);
   readonly loadError = signal<string | null>(null);
   readonly saveError = signal<string | null>(null);
+  /** The lead's product could not be chosen: it is not in the price list with plans (shown in step 2). */
+  readonly leadProductNote = signal<string | null>(null);
   readonly busy = signal(false);
 
   // ---- 1. Customer ----
@@ -507,6 +509,7 @@ export class SalesOrderForm implements OnInit {
         if (lead) {
           this.fillFromLead(lead).catch((err) => this.saveError.set(errorText(err, 'Unable to load the lead\'s company.')));
         } else if (had) {
+          this.leadProductNote.set(null);
           this.filledFor = null;
           this.customer.set(null);
           this.primary.set(emptyContact());
@@ -573,17 +576,24 @@ export class SalesOrderForm implements OnInit {
     this.billToAddress = address.filter((x) => !!x && x.trim()).join('\n');
 
     // The lead's product, by name, in the order form's catalog (the lead lists and the catalog are kept apart).
+    // Only products with plans (and prices) are in the catalog; without them the seller is told why nothing was chosen.
     const productName = same(lead.productName);
+    let matched = false;
     if (productName) {
       for (const category of this.catalog() ?? []) {
         const product = category.products.find((p) => p.plans.length > 0 && same(p.name) === productName);
         if (product) {
           this.chooseCategory(category.id);
           this.chooseProduct(product.id);
+          matched = true;
           break;
         }
       }
     }
+    this.leadProductNote.set(productName && !matched
+      ? `The lead's product "${lead.productName!.trim()}" has no plans and prices in the price list yet, so it cannot be chosen here. `
+        + 'Add its plans in the Admin Panel (Products), then generate the quotation again, or choose another product.'
+      : null);
     // The lead's "Yearly" is the order form's "Annual".
     const cycleOf = (name: string | null | undefined) => ({ yearly: 'annual', annually: 'annual' })[same(name)] ?? same(name);
     const cycle = cycleOf(lead.billingCycleName);

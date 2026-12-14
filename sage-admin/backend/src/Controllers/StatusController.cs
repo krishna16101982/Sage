@@ -42,7 +42,7 @@ namespace SageAdminApi.Controllers
             {
                 (ServiceStatus _serviceStatus, IFunctionReturn _functionReturn) = await _statusFunctions.GetStatusAsync("GIT_PROJECT_NAME", "GIT_BUILD_TAG", _ct);
 
-                if (!_functionReturn.Status)
+                if (_functionReturn.Status == false)
                 {
                     _loggerFunctions.Warning(_methodName, string.Join("; ", _functionReturn.Message));
                     return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);

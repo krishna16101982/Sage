@@ -32,12 +32,30 @@ namespace SageAdminApi.Controllers
         /// <summary>Paged list: search, role, status, managerId (a manager's team), sort.</summary>
         [HttpGet]
         [RequirePermission(PermissionConstants.SalesUserView)]
-        public Task<IActionResult> GetSalesUsers([FromQuery] SalesUserFilter _filter, CancellationToken _ct)
+        public async Task<IActionResult> GetSalesUsers([FromQuery] SalesUserFilter _filter, CancellationToken _ct)
         {
             //*************************************************************
             // Required Permission: SalesUser.View
             //*************************************************************
-            return RunAsync<PagedResult<SalesUserDto>>("C:SalesUsers:GetSalesUsers", () => _salesUserFunctions.GetSalesUsersAsync(_filter, _ct));
+            string _methodName = "C:SalesUsers:GetSalesUsers";
+            try
+            {
+                (PagedResult<SalesUserDto> _result, IFunctionReturn _functionReturn) = await _salesUserFunctions.GetSalesUsersAsync(_filter, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
         }
 
         /// <summary>
@@ -48,86 +66,208 @@ namespace SageAdminApi.Controllers
         [HttpGet]
         [Route("history")]
         [RequirePermission(PermissionConstants.SalesUserView)]
-        public Task<IActionResult> GetHistory([FromQuery] Guid? salesUserId, [FromQuery] HttpPaging _paging, [FromServices] ISalesUserHistoryFunctions _history, CancellationToken _ct)
+        public async Task<IActionResult> GetHistory([FromQuery] Guid? salesUserId, [FromQuery] HttpPaging _paging, [FromServices] ISalesUserHistoryFunctions _history, CancellationToken _ct)
         {
             //*************************************************************
             // Required Permission: SalesUser.View
             //*************************************************************
-            return RunAsync<PagedResult<SalesUserHistoryEntry>>("C:SalesUsers:GetHistory", () => _history.GetHistoryAsync(salesUserId, _paging, _ct));
+            string _methodName = "C:SalesUsers:GetHistory";
+            try
+            {
+                (PagedResult<SalesUserHistoryEntry> _result, IFunctionReturn _functionReturn) = await _history.GetHistoryAsync(salesUserId, _paging, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
         }
 
         /// <summary>Active sales managers, for the manager drop-down.</summary>
         [HttpGet]
         [Route("managers")]
         [RequirePermission(PermissionConstants.SalesUserView)]
-        public Task<IActionResult> GetManagers(CancellationToken _ct)
+        public async Task<IActionResult> GetManagers(CancellationToken _ct)
         {
             //*************************************************************
             // Required Permission: SalesUser.View
             //*************************************************************
-            return RunAsync<List<SalesManagerOption>>("C:SalesUsers:GetManagers", () => _salesUserFunctions.GetManagersAsync(_ct));
+            string _methodName = "C:SalesUsers:GetManagers";
+            try
+            {
+                (List<SalesManagerOption> _result, IFunctionReturn _functionReturn) = await _salesUserFunctions.GetManagersAsync(_ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
         }
 
         [HttpGet]
         [Route("{id:guid}")]
         [RequirePermission(PermissionConstants.SalesUserView)]
-        public Task<IActionResult> GetSalesUser(Guid id, CancellationToken _ct)
+        public async Task<IActionResult> GetSalesUser(Guid id, CancellationToken _ct)
         {
             //*************************************************************
             // Required Permission: SalesUser.View
             //*************************************************************
-            return RunAsync<SalesUserDto>("C:SalesUsers:GetSalesUser", () => _salesUserFunctions.GetSalesUserAsync(id, _ct));
+            string _methodName = "C:SalesUsers:GetSalesUser";
+            try
+            {
+                (SalesUserDto _result, IFunctionReturn _functionReturn) = await _salesUserFunctions.GetSalesUserAsync(id, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
         }
 
         /// <summary>Create a sales person (needs a manager) or a sales manager, with a temporary password.</summary>
         [HttpPost]
         [RequirePermission(PermissionConstants.SalesUserAdd)]
-        public Task<IActionResult> CreateSalesUser([FromBody] HttpSalesUserPostParams _params, CancellationToken _ct)
+        public async Task<IActionResult> CreateSalesUser([FromBody] HttpSalesUserPostParams _params, CancellationToken _ct)
         {
             //*************************************************************
             // Required Permission: SalesUser.Add
             //*************************************************************
-            return RunAsync<SalesUserDto>("C:SalesUsers:CreateSalesUser", async () => await _salesUserFunctions.CreateSalesUserAsync(_params, await ActorIdAsync(_ct), ClientIp, _ct));
+            string _methodName = "C:SalesUsers:CreateSalesUser";
+            try
+            {
+                (SalesUserDto _result, IFunctionReturn _functionReturn) = await _salesUserFunctions.CreateSalesUserAsync(_params, await ActorIdAsync(_ct), ClientIp, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
         }
 
         /// <summary>Edit details, role and manager. The username never changes.</summary>
         [HttpPut]
         [Route("{id:guid}")]
         [RequirePermission(PermissionConstants.SalesUserEdit)]
-        public Task<IActionResult> UpdateSalesUser(Guid id, [FromBody] HttpSalesUserPutParams _params, CancellationToken _ct)
+        public async Task<IActionResult> UpdateSalesUser(Guid id, [FromBody] HttpSalesUserPutParams _params, CancellationToken _ct)
         {
             //*************************************************************
             // Required Permission: SalesUser.Edit
             //*************************************************************
-            return RunAsync<SalesUserDto>("C:SalesUsers:UpdateSalesUser", async () => await _salesUserFunctions.UpdateSalesUserAsync(id, _params, await ActorIdAsync(_ct), ClientIp, _ct));
+            string _methodName = "C:SalesUsers:UpdateSalesUser";
+            try
+            {
+                (SalesUserDto _result, IFunctionReturn _functionReturn) = await _salesUserFunctions.UpdateSalesUserAsync(id, _params, await ActorIdAsync(_ct), ClientIp, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
         }
 
         /// <summary>Activate (also clears a lockout) or deactivate.</summary>
         [HttpPut]
         [Route("{id:guid}/status")]
         [RequirePermission(PermissionConstants.SalesUserChangeStatus)]
-        public Task<IActionResult> SetStatus(Guid id, [FromBody] HttpSalesUserStatusParams _params, CancellationToken _ct)
+        public async Task<IActionResult> SetStatus(Guid id, [FromBody] HttpSalesUserStatusParams _params, CancellationToken _ct)
         {
             //*************************************************************
             // Required Permission: SalesUser.ChangeStatus
             //*************************************************************
-            return RunAsync<SalesUserDto>("C:SalesUsers:SetStatus", async () => await _salesUserFunctions.SetStatusAsync(id, _params, await ActorIdAsync(_ct), ClientIp, _ct));
+            string _methodName = "C:SalesUsers:SetStatus";
+            try
+            {
+                (SalesUserDto _result, IFunctionReturn _functionReturn) = await _salesUserFunctions.SetStatusAsync(id, _params, await ActorIdAsync(_ct), ClientIp, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
         }
 
         /// <summary>Set a temporary password; the user must change it at next sign-in.</summary>
         [HttpPost]
         [Route("{id:guid}/reset-password")]
         [RequirePermission(PermissionConstants.SalesUserResetPassword)]
-        public Task<IActionResult> ResetPassword(Guid id, [FromBody] HttpSalesUserPasswordParams _params, CancellationToken _ct)
+        public async Task<IActionResult> ResetPassword(Guid id, [FromBody] HttpSalesUserPasswordParams _params, CancellationToken _ct)
         {
             //*************************************************************
             // Required Permission: SalesUser.ResetPassword
             //*************************************************************
-            return RunAsync<object>("C:SalesUsers:ResetPassword", async () =>
+            string _methodName = "C:SalesUsers:ResetPassword";
+            try
             {
                 IFunctionReturn _functionReturn = await _salesUserFunctions.ResetPasswordAsync(id, _params, await ActorIdAsync(_ct), ClientIp, _ct);
-                return (null, _functionReturn);
-            });
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult<object>(null, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
         }
     }
 }

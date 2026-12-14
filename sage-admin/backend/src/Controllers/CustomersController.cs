@@ -32,28 +32,143 @@ namespace SageAdminApi.Controllers
         /// <summary>Paged list: search (name, contact, email, phone, GSTIN, city), sortBy name / city / createdAtUtc.</summary>
         [HttpGet]
         [RequirePermission(PermissionConstants.CustomerView)]
-        public Task<IActionResult> GetCustomers([FromQuery] CustomerFilter _filter, CancellationToken _ct)
-            => RunAsync<PagedResult<CustomerDto>>("C:Customers:GetCustomers", () => _customerFunctions.GetCustomersAsync(_filter, _ct));
+        public async Task<IActionResult> GetCustomers([FromQuery] CustomerFilter _filter, CancellationToken _ct)
+        {
+            //*************************************************************
+            // Required Permission: Customer.View
+            //*************************************************************
+            string _methodName = "C:Customers:GetCustomers";
+            try
+            {
+                (PagedResult<CustomerDto> _result, IFunctionReturn _functionReturn) = await _customerFunctions.GetCustomersAsync(_filter, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
+        }
 
         /// <summary>The company page's drop-downs: company for, client type, distributor, industry, business type, type of customer, sales users.</summary>
         [HttpGet("options")]
         [RequirePermission(PermissionConstants.CustomerView)]
-        public Task<IActionResult> GetOptions(CancellationToken _ct)
-            => RunAsync<CompanyOptions>("C:Customers:GetOptions", () => _customerFunctions.GetOptionsAsync(_ct));
+        public async Task<IActionResult> GetOptions(CancellationToken _ct)
+        {
+            //*************************************************************
+            // Required Permission: Customer.View
+            //*************************************************************
+            string _methodName = "C:Customers:GetOptions";
+            try
+            {
+                (CompanyOptions _result, IFunctionReturn _functionReturn) = await _customerFunctions.GetOptionsAsync(_ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
+        }
 
         [HttpGet("{id:guid}")]
         [RequirePermission(PermissionConstants.CustomerView)]
-        public Task<IActionResult> GetCustomer(Guid id, CancellationToken _ct)
-            => RunAsync<CustomerDto>("C:Customers:GetCustomer", () => _customerFunctions.GetCustomerAsync(id, _ct));
+        public async Task<IActionResult> GetCustomer(Guid id, CancellationToken _ct)
+        {
+            //*************************************************************
+            // Required Permission: Customer.View
+            //*************************************************************
+            string _methodName = "C:Customers:GetCustomer";
+            try
+            {
+                (CustomerDto _result, IFunctionReturn _functionReturn) = await _customerFunctions.GetCustomerAsync(id, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
+        }
 
         [HttpPost]
         [RequirePermission(PermissionConstants.CustomerAdd)]
-        public Task<IActionResult> CreateCustomer([FromBody] HttpCustomerPostParams _params, CancellationToken _ct)
-            => RunAsync<CustomerDto>("C:Customers:CreateCustomer", async () => await _customerFunctions.CreateCustomerAsync(_params, await ActorIdAsync(_ct), ClientIp, _ct));
+        public async Task<IActionResult> CreateCustomer([FromBody] HttpCustomerPostParams _params, CancellationToken _ct)
+        {
+            //*************************************************************
+            // Required Permission: Customer.Add
+            //*************************************************************
+            string _methodName = "C:Customers:CreateCustomer";
+            try
+            {
+                (CustomerDto _result, IFunctionReturn _functionReturn) = await _customerFunctions.CreateCustomerAsync(_params, await ActorIdAsync(_ct), ClientIp, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
+        }
 
         [HttpPut("{id:guid}")]
         [RequirePermission(PermissionConstants.CustomerEdit)]
-        public Task<IActionResult> UpdateCustomer(Guid id, [FromBody] HttpCustomerPostParams _params, CancellationToken _ct)
-            => RunAsync<CustomerDto>("C:Customers:UpdateCustomer", async () => await _customerFunctions.UpdateCustomerAsync(id, _params, await ActorIdAsync(_ct), ClientIp, _ct));
+        public async Task<IActionResult> UpdateCustomer(Guid id, [FromBody] HttpCustomerPostParams _params, CancellationToken _ct)
+        {
+            //*************************************************************
+            // Required Permission: Customer.Edit
+            //*************************************************************
+            string _methodName = "C:Customers:UpdateCustomer";
+            try
+            {
+                (CustomerDto _result, IFunctionReturn _functionReturn) = await _customerFunctions.UpdateCustomerAsync(id, _params, await ActorIdAsync(_ct), ClientIp, _ct);
+                if (_functionReturn.Status == false)
+                {
+                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, _functionReturn);
+                }
+                else
+                {
+                    //good return
+                    return SuccessResult(_result, _functionReturn);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
+        }
     }
 }

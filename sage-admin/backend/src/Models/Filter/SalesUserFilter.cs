@@ -1,10 +1,11 @@
 using System;
 using SageCommonLib.Models.Paging;
+using SageAdminApi.Models.Interfaces;
 
 namespace SageAdminApi.Models.Filter
 {
     /// <summary>Query-string filter for GET api/admin/sales-users (paging and sorting come from HttpPaging).</summary>
-    public class SalesUserFilter : HttpPaging
+    public class SalesUserFilter : HttpPaging, ISalesUserFilter
     {
         public string Search { get; set; }
         /// <summary>SalesPerson or SalesManager; anything else means no filter.</summary>

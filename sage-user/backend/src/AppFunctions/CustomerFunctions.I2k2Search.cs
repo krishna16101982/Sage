@@ -53,61 +53,138 @@ namespace SageUserApi.AppFunctions
 
         public async Task<(List<I2k2CompanyMatch> companies, IFunctionReturn functionReturn)> SearchI2k2Async(string _search, string _cityId, SalesUserContext _user, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Customer:SearchI2k2";
+            List<I2k2CompanyMatch> _companies = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            string _text = null;
+            string _city = null;
+            CompanyApiLogin _login = null;
+            IFunctionReturn _noLogin = null;
+            IReadOnlyList<CompanyApiCompanyMatch> _matches = null;
+            Dictionary<long, Guid> _inSage = null;
+            bool _isDone = false;
+            #endregion
+
             try
             {
-                if (!_authSettings.UsesCompanyApi) return (null, NotI2k2(_methodName));
-                string _text = (_search ?? string.Empty).Trim();
-                if (_text.Length > MaxI2k2Search) _text = _text[..MaxI2k2Search];
-                if (_text.Length < MinI2k2Search) return (new List<I2k2CompanyMatch>(), new FunctionReturn { MethodName = _methodName });
-                string _city = string.IsNullOrWhiteSpace(_cityId) || _cityId.Trim().Length > 20 ? null : _cityId.Trim();
-
-                (CompanyApiLogin _login, IFunctionReturn _noLogin) = _lookups.LoginOf(_user, _methodName);
-                if (_noLogin != null) return (null, _noLogin);
-                IReadOnlyList<CompanyApiCompanyMatch> _matches;
-                try
+                if (!_authSettings.UsesCompanyApi)
                 {
-                    _matches = await _companyApi.SearchCompaniesAsync(_login, _text, _city, _ct);
+                    _companies = null;
+                    _functionReturn = NotI2k2(_methodName);
                 }
-                catch (CompanyApiException ex)
+                else
                 {
-                    _loggerFunctions.Error(_methodName, "i2k2 company search: " + ex.Message, ex);
-                    return (null, FunctionReturn.Fail(Constants.ReturnMessageTypes.AppError, string.Format(Msg.I2k2Unavailable, ex.Message), "503", _methodName));
-                }
+                    _text = (_search ?? string.Empty).Trim();
+                    if (_text.Length > MaxI2k2Search) _text = _text[..MaxI2k2Search];
+                    if (_text.Length < MinI2k2Search)
+                    {
+                        _companies = new List<I2k2CompanyMatch>();
+                        _functionReturn = new FunctionReturn { MethodName = _methodName };
+                    }
+                    else
+                    {
+                        _city = string.IsNullOrWhiteSpace(_cityId) || _cityId.Trim().Length > 20 ? null : _cityId.Trim();
 
-                Dictionary<long, Guid> _inSage = await SageIdsOfAsync(_matches.Select(m => m.CompanyId).ToList(), _ct);
-                return (_matches.Select(m => new I2k2CompanyMatch
-                {
-                    I2k2CompanyId = m.CompanyId,
-                    Name = m.Name,
-                    ContactName = string.IsNullOrWhiteSpace(m.ContactName) ? null : m.ContactName,
-                    SageId = _inSage.TryGetValue(m.CompanyId, out Guid _id) ? _id : null
-                }).ToList(), new FunctionReturn { MethodName = _methodName });
+                        (_login, _noLogin) = _lookups.LoginOf(_user, _methodName);
+                        if (_noLogin != null)
+                        {
+                            _companies = null;
+                            _functionReturn = _noLogin;
+                        }
+                        else
+                        {
+                            try
+                            {
+                                _matches = await _companyApi.SearchCompaniesAsync(_login, _text, _city, _ct);
+                            }
+                            catch (CompanyApiException ex)
+                            {
+                                _loggerFunctions.Error(_methodName, "i2k2 company search: " + ex.Message, ex);
+                                _companies = null;
+                                _functionReturn = FunctionReturn.Fail(Constants.ReturnMessageTypes.AppError, string.Format(Msg.I2k2Unavailable, ex.Message), "503", _methodName);
+                                _isDone = true;
+                            }
+
+                            if (_isDone == false)
+                            {
+                                _inSage = await SageIdsOfAsync(_matches.Select(m => m.CompanyId).ToList(), _ct);
+                                _companies = _matches.Select(m => new I2k2CompanyMatch
+                                {
+                                    I2k2CompanyId = m.CompanyId,
+                                    Name = m.Name,
+                                    ContactName = string.IsNullOrWhiteSpace(m.ContactName) ? null : m.ContactName,
+                                    SageId = _inSage.TryGetValue(m.CompanyId, out Guid _id) ? _id : null
+                                }).ToList();
+                                _functionReturn = new FunctionReturn { MethodName = _methodName };
+                            }
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _companies = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_companies, _functionReturn);
         }
 
         /// <summary>One i2k2 company's details, or NotFound / a failure.</summary>
         private async Task<(CompanyApiCompany company, IFunctionReturn failure)> ReadI2k2CompanyAsync(long _i2k2CompanyId, SalesUserContext _user, string _methodName, CancellationToken _ct)
         {
-            if (!_authSettings.UsesCompanyApi) return (null, NotI2k2(_methodName));
-            if (_i2k2CompanyId <= 0) return (null, ApplicationCommonFunctions.NotFound(Msg.I2k2CompanyNotFound, _methodName));
-            (CompanyApiLogin _login, IFunctionReturn _noLogin) = _lookups.LoginOf(_user, _methodName);
-            if (_noLogin != null) return (null, _noLogin);
-            try
+            #region Local Variables
+            CompanyApiCompany _company = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            CompanyApiLogin _login = null;
+            IFunctionReturn _noLogin = null;
+            #endregion
+
+            if (!_authSettings.UsesCompanyApi)
             {
-                CompanyApiCompany _company = await _companyApi.GetCompanyAsync(_login, _i2k2CompanyId, _ct);
-                return _company == null ? (null, ApplicationCommonFunctions.NotFound(Msg.I2k2CompanyNotFound, _methodName)) : (_company, null);
+                _company = null;
+                _functionReturn = NotI2k2(_methodName);
             }
-            catch (CompanyApiException ex)
+            else if (_i2k2CompanyId <= 0)
             {
-                _loggerFunctions.Error(_methodName, "i2k2 company details: " + ex.Message, ex);
-                return (null, FunctionReturn.Fail(Constants.ReturnMessageTypes.AppError, string.Format(Msg.I2k2Unavailable, ex.Message), "503", _methodName));
+                _company = null;
+                _functionReturn = ApplicationCommonFunctions.NotFound(Msg.I2k2CompanyNotFound, _methodName);
             }
+            else
+            {
+                (_login, _noLogin) = _lookups.LoginOf(_user, _methodName);
+                if (_noLogin != null)
+                {
+                    _company = null;
+                    _functionReturn = _noLogin;
+                }
+                else
+                {
+                    try
+                    {
+                        _company = await _companyApi.GetCompanyAsync(_login, _i2k2CompanyId, _ct);
+                        if (_company == null)
+                        {
+                            _company = null;
+                            _functionReturn = ApplicationCommonFunctions.NotFound(Msg.I2k2CompanyNotFound, _methodName);
+                        }
+                        else
+                        {
+                            _functionReturn = null;
+                        }
+                    }
+                    catch (CompanyApiException ex)
+                    {
+                        _loggerFunctions.Error(_methodName, "i2k2 company details: " + ex.Message, ex);
+                        _company = null;
+                        _functionReturn = FunctionReturn.Fail(Constants.ReturnMessageTypes.AppError, string.Format(Msg.I2k2Unavailable, ex.Message), "503", _methodName);
+                    }
+                }
+            }
+
+            return (_company, _functionReturn);
         }
 
         /// <summary>An i2k2 phone as Sage keeps it (10 digits, a leading 0 / 91 dropped), or null when it is not a phone number.</summary>
@@ -127,43 +204,74 @@ namespace SageUserApi.AppFunctions
 
         public async Task<(I2k2CompanyDetails company, IFunctionReturn functionReturn)> GetI2k2CompanyAsync(long _i2k2CompanyId, SalesUserContext _user, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Customer:GetI2k2Company";
+            I2k2CompanyDetails _company = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            Dictionary<long, Guid> _inSage = null;
+            CustomerDto _s = null;
+            CompanyApiCompany _c = null;
+            IFunctionReturn _failure = null;
+            string _email = null;
+            #endregion
+
             try
             {
-                if (!_authSettings.UsesCompanyApi) return (null, NotI2k2(_methodName));
-                // Already in Sage: the details saved there (with the last lead), not i2k2's.
-                Dictionary<long, Guid> _inSage = await SageIdsOfAsync(new[] { _i2k2CompanyId }, _ct);
-                if (_inSage.TryGetValue(_i2k2CompanyId, out Guid _sageId))
+                if (!_authSettings.UsesCompanyApi)
                 {
-                    CustomerDto _s = await GetRowAsync(_sageId, _ct);
-                    return (new I2k2CompanyDetails
-                    {
-                        I2k2CompanyId = _i2k2CompanyId, CompanyName = _s.Name, ContactName = _s.ContactPerson, Email = _s.Email, Phone = _s.Phone,
-                        Address = _s.Address, City = _s.City, State = _s.State, Country = _s.Country, SageId = _sageId, FromSage = true
-                    }, new FunctionReturn { MethodName = _methodName });
+                    _company = null;
+                    _functionReturn = NotI2k2(_methodName);
                 }
-
-                (CompanyApiCompany _c, IFunctionReturn _failure) = await ReadI2k2CompanyAsync(_i2k2CompanyId, _user, _methodName, _ct);
-                if (_failure != null) return (null, _failure);
-                string _email = _c.Email.NullIfWhiteSpace()?.Trim();
-                return (new I2k2CompanyDetails
+                else
                 {
-                    I2k2CompanyId = _i2k2CompanyId,
-                    CompanyName = Clean(_c.CompanyName),
-                    ContactName = Clean(_c.ContactName),
-                    Email = _email != null && ValidationFunctions.IsValidEmail(_email) ? _email : null,
-                    Phone = PhoneOf(_c.Phone),
-                    Address = Clean(_c.Address),
-                    City = Clean(_c.City),
-                    State = Clean(_c.State),
-                    Country = Clean(_c.Country)
-                }, new FunctionReturn { MethodName = _methodName });
+                    // Already in Sage: the details saved there (with the last lead), not i2k2's.
+                    _inSage = await SageIdsOfAsync(new[] { _i2k2CompanyId }, _ct);
+                    if (_inSage.TryGetValue(_i2k2CompanyId, out Guid _sageId))
+                    {
+                        _s = await GetRowAsync(_sageId, _ct);
+                        _company = new I2k2CompanyDetails
+                        {
+                            I2k2CompanyId = _i2k2CompanyId, CompanyName = _s.Name, ContactName = _s.ContactPerson, Email = _s.Email, Phone = _s.Phone,
+                            Address = _s.Address, City = _s.City, State = _s.State, Country = _s.Country, SageId = _sageId, FromSage = true
+                        };
+                        _functionReturn = new FunctionReturn { MethodName = _methodName };
+                    }
+                    else
+                    {
+                        (_c, _failure) = await ReadI2k2CompanyAsync(_i2k2CompanyId, _user, _methodName, _ct);
+                        if (_failure != null)
+                        {
+                            _company = null;
+                            _functionReturn = _failure;
+                        }
+                        else
+                        {
+                            _email = _c.Email.NullIfWhiteSpace()?.Trim();
+                            _company = new I2k2CompanyDetails
+                            {
+                                I2k2CompanyId = _i2k2CompanyId,
+                                CompanyName = Clean(_c.CompanyName),
+                                ContactName = Clean(_c.ContactName),
+                                Email = _email != null && ValidationFunctions.IsValidEmail(_email) ? _email : null,
+                                Phone = PhoneOf(_c.Phone),
+                                Address = Clean(_c.Address),
+                                City = Clean(_c.City),
+                                State = Clean(_c.State),
+                                Country = Clean(_c.Country)
+                            };
+                            _functionReturn = new FunctionReturn { MethodName = _methodName };
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _company = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_company, _functionReturn);
         }
 
         /// <summary>
@@ -197,19 +305,33 @@ namespace SageUserApi.AppFunctions
         /// </summary>
         private async Task<IFunctionReturn> SaveEnteredDetailsAsync(long _i2k2CompanyId, CompanyApiCompany _entered, SalesUserContext _user, string _ipAddress, string _methodName, CancellationToken _ct)
         {
+            #region Local Variables
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            IFunctionReturn _saved = null;
+            DataTable _table = null;
+            #endregion
+
             static object Value(string _v) => string.IsNullOrWhiteSpace(_v) ? DBNull.Value : _v;
-            (IFunctionReturn _saved, DataTable _table) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.CustomerSaveI2k2Details, new[]
+            (_saved, _table) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.CustomerSaveI2k2Details, new[]
             {
                 P("@I2k2CompanyId", _i2k2CompanyId), P("@Name", Value(_entered.CompanyName)), P("@ContactPerson", Value(_entered.ContactName)),
                 P("@Email", Value(_entered.Email)), P("@Phone", Value(_entered.Phone)), P("@Address", Value(_entered.Address)),
                 P("@City", Value(_entered.City)), P("@State", Value(_entered.State)), P("@Country", Value(_entered.Country)),
                 P("@Source", "Lead"), P("@SalesUserId", _user.Id)
             }, _methodName, _ct);
-            if (!_saved.Status) return _saved;
-            if (_table.Rows.Count > 0 && _table.Rows[0].GetBool("Changed"))
-                await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "UpdateFromLead", "Customer", _table.Rows[0].GetGuid("PublicId"), _user,
-                    new { Name = _entered.CompanyName, _entered.City, I2k2CompanyId = _i2k2CompanyId }, _ipAddress, _ct);
-            return null;
+            if (_saved.Status == false)
+            {
+                _functionReturn = _saved;
+            }
+            else
+            {
+                if (_table.Rows.Count > 0 && _table.Rows[0].GetBool("Changed"))
+                    await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "UpdateFromLead", "Customer", _table.Rows[0].GetGuid("PublicId"), _user,
+                        new { Name = _entered.CompanyName, _entered.City, I2k2CompanyId = _i2k2CompanyId }, _ipAddress, _ct);
+                _functionReturn = null;
+            }
+
+            return _functionReturn;
         }
 
         /// <summary>An entered value, else i2k2's.</summary>
@@ -217,82 +339,170 @@ namespace SageUserApi.AppFunctions
 
         public async Task<(CustomerDto customer, IFunctionReturn functionReturn)> UseI2k2CompanyAsync(long _i2k2CompanyId, HttpI2k2CompanyPostParams _params, SalesUserContext _user, string _ipAddress, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:Customer:UseI2k2Company";
+            CustomerDto _customer = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            List<string> _errors = null;
+            CompanyApiCompany _entered = null;
+            Dictionary<long, Guid> _inSage = null;
+            IFunctionReturn _notSaved = null;
+            CompanyApiCompany _c = null;
+            IFunctionReturn _failure = null;
+            string _name = null;
+            string _city = null;
+            Guid? _linked = null;
+            string _email = null;
+            Guid _id = default;
+            Dictionary<long, Guid> _now = null;
+            CustomerDto _created = null;
+            bool _isDone = false;
+            #endregion
+
             try
             {
-                if (!_authSettings.UsesCompanyApi) return (null, NotI2k2(_methodName));
-                var _errors = new List<string>();
-                CompanyApiCompany _entered = EnteredDetails(_params, _errors);
-                if (_errors.Count > 0) return (null, Invalid(_errors, _methodName));
-
-                // 1. Already in Sage (one Sage company per i2k2 company id): the lead form's details are saved on it.
-                Dictionary<long, Guid> _inSage = await SageIdsOfAsync(new[] { _i2k2CompanyId }, _ct);
-                if (_inSage.TryGetValue(_i2k2CompanyId, out Guid _existing))
+                if (!_authSettings.UsesCompanyApi)
                 {
-                    if (_entered != null)
+                    _customer = null;
+                    _functionReturn = NotI2k2(_methodName);
+                }
+                else
+                {
+                    _errors = new List<string>();
+                    _entered = EnteredDetails(_params, _errors);
+                    if (_errors.Count > 0)
                     {
-                        IFunctionReturn _notSaved = await SaveEnteredDetailsAsync(_i2k2CompanyId, _entered, _user, _ipAddress, _methodName, _ct);
-                        if (_notSaved != null) return (null, _notSaved);
+                        _customer = null;
+                        _functionReturn = Invalid(_errors, _methodName);
                     }
-                    return (await GetRowAsync(_existing, _ct), new FunctionReturn { MethodName = _methodName });
-                }
-
-                (CompanyApiCompany _c, IFunctionReturn _failure) = await ReadI2k2CompanyAsync(_i2k2CompanyId, _user, _methodName, _ct);
-                if (_failure != null) return (null, _failure);
-                // What is saved: the lead form's details, else i2k2's.
-                string _name = Cut(Either(_entered?.CompanyName, _c.CompanyName), 255);
-                if (_name == null) return (null, FunctionReturn.Fail(Constants.ReturnMessageTypes.AppError, Msg.I2k2CompanyNoName, Constants.HttpStatusCodes.BadRequest, _methodName));
-                string _city = Cut(Either(_entered?.City, _c.City), 100);
-
-                // 2. The same company added in Sage before it came from i2k2 (same name and city, no i2k2 id): linked to it.
-                Guid? _linked = await _databaseFunctions.ExecuteScalarAsync<Guid?>(
-                    " UPDATE dbo.Customers SET I2k2CompanyId = @i2k2 OUTPUT inserted.PublicId " +
-                    " WHERE Id = (SELECT TOP 1 Id FROM dbo.Customers WHERE Name = @n AND ISNULL(City, N'') = ISNULL(@c, N'') AND I2k2CompanyId IS NULL ORDER BY Id) ",
-                    new[] { P("@i2k2", _i2k2CompanyId), P("@n", _name), P("@c", _city) }, _ct);
-                if (_linked.HasValue && _linked.Value != Guid.Empty)
-                {
-                    await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "LinkI2k2", "Customer", _linked.Value, _user,
-                        new { Name = _name, City = _city, I2k2CompanyId = _i2k2CompanyId }, _ipAddress, _ct);
-                    if (_entered != null)
+                    else
                     {
-                        IFunctionReturn _notSaved = await SaveEnteredDetailsAsync(_i2k2CompanyId, _entered, _user, _ipAddress, _methodName, _ct);
-                        if (_notSaved != null) return (null, _notSaved);
+                        // 1. Already in Sage (one Sage company per i2k2 company id): the lead form's details are saved on it.
+                        _inSage = await SageIdsOfAsync(new[] { _i2k2CompanyId }, _ct);
+                        if (_inSage.TryGetValue(_i2k2CompanyId, out Guid _existing))
+                        {
+                            if (_entered != null)
+                            {
+                                _notSaved = await SaveEnteredDetailsAsync(_i2k2CompanyId, _entered, _user, _ipAddress, _methodName, _ct);
+                                if (_notSaved != null)
+                                {
+                                    _customer = null;
+                                    _functionReturn = _notSaved;
+                                    _isDone = true;
+                                }
+                            }
+                            if (_isDone == false)
+                            {
+                                _customer = await GetRowAsync(_existing, _ct);
+                                _functionReturn = new FunctionReturn { MethodName = _methodName };
+                                _isDone = true;
+                            }
+                        }
+
+                        if (_isDone == false)
+                        {
+                            (_c, _failure) = await ReadI2k2CompanyAsync(_i2k2CompanyId, _user, _methodName, _ct);
+                            if (_failure != null)
+                            {
+                                _customer = null;
+                                _functionReturn = _failure;
+                            }
+                            else
+                            {
+                                // What is saved: the lead form's details, else i2k2's.
+                                _name = Cut(Either(_entered?.CompanyName, _c.CompanyName), 255);
+                                if (_name == null)
+                                {
+                                    _customer = null;
+                                    _functionReturn = FunctionReturn.Fail(Constants.ReturnMessageTypes.AppError, Msg.I2k2CompanyNoName, Constants.HttpStatusCodes.BadRequest, _methodName);
+                                }
+                                else
+                                {
+                                    _city = Cut(Either(_entered?.City, _c.City), 100);
+
+                                    // 2. The same company added in Sage before it came from i2k2 (same name and city, no i2k2 id): linked to it.
+                                    _linked = await _databaseFunctions.ExecuteScalarAsync<Guid?>(
+                                        " UPDATE dbo.Customers SET I2k2CompanyId = @i2k2 OUTPUT inserted.PublicId " +
+                                        " WHERE Id = (SELECT TOP 1 Id FROM dbo.Customers WHERE Name = @n AND ISNULL(City, N'') = ISNULL(@c, N'') AND I2k2CompanyId IS NULL ORDER BY Id) ",
+                                        new[] { P("@i2k2", _i2k2CompanyId), P("@n", _name), P("@c", _city) }, _ct);
+                                    if (_linked.HasValue && _linked.Value != Guid.Empty)
+                                    {
+                                        await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "LinkI2k2", "Customer", _linked.Value, _user,
+                                            new { Name = _name, City = _city, I2k2CompanyId = _i2k2CompanyId }, _ipAddress, _ct);
+                                        if (_entered != null)
+                                        {
+                                            _notSaved = await SaveEnteredDetailsAsync(_i2k2CompanyId, _entered, _user, _ipAddress, _methodName, _ct);
+                                            if (_notSaved != null)
+                                            {
+                                                _customer = null;
+                                                _functionReturn = _notSaved;
+                                                _isDone = true;
+                                            }
+                                        }
+                                        if (_isDone == false)
+                                        {
+                                            _customer = await GetRowAsync(_linked.Value, _ct);
+                                            _functionReturn = new FunctionReturn { MethodName = _methodName };
+                                            _isDone = true;
+                                        }
+                                    }
+
+                                    if (_isDone == false)
+                                    {
+                                        // 3. Added to Sage with its i2k2 company id, from the lead form's details, else i2k2's.
+                                        _email = Either(_entered?.Email, _c.Email.NullIfWhiteSpace()?.Trim());
+                                        if (_email != null && (!ValidationFunctions.IsValidEmail(_email) || _email.Length > 256)) _email = null;
+                                        try
+                                        {
+                                            _id = await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.CustomerCreate, new[]
+                                            {
+                                                P("@Name", _name), P("@ContactPerson", Cut(Either(_entered?.ContactName, _c.ContactName), 150)), P("@Email", _email),
+                                                P("@Phone", Either(_entered?.Phone, PhoneOf(_c.Phone))),
+                                                P("@Address", Cut(Either(_entered?.Address, _c.Address), 500)), P("@City", _city), P("@State", Cut(Either(_entered?.State, _c.State), 100)),
+                                                P("@Country", Cut(Either(_entered?.Country, _c.Country), 100) ?? "India"), P("@SalesUserId", _user.Id), P("@I2k2CompanyId", _i2k2CompanyId)
+                                            }, _ct);
+                                        }
+                                        catch (AppException ex)
+                                        {
+                                            // Someone used it at the same moment, or a Sage company of that name and city is linked to another i2k2 company.
+                                            _now = await SageIdsOfAsync(new[] { _i2k2CompanyId }, _ct);
+                                            if (_now.TryGetValue(_i2k2CompanyId, out Guid _raced))
+                                            {
+                                                _customer = await GetRowAsync(_raced, _ct);
+                                                _functionReturn = new FunctionReturn { MethodName = _methodName };
+                                                _isDone = true;
+                                            }
+                                            else
+                                            {
+                                                _customer = null;
+                                                _functionReturn = ApplicationCommonFunctions.Conflict(ex.Message, _methodName);
+                                                _isDone = true;
+                                            }
+                                        }
+
+                                        if (_isDone == false)
+                                        {
+                                            _created = await GetRowAsync(_id, _ct);
+                                            await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "CreateFromI2k2", "Customer", _id, _user,
+                                                new { _created.Name, _created.City, I2k2CompanyId = _i2k2CompanyId }, _ipAddress, _ct);
+                                            _customer = _created;
+                                            _functionReturn = new FunctionReturn { MethodName = _methodName, HttpStatusCode = Constants.HttpStatusCodes.Created };
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
-                    return (await GetRowAsync(_linked.Value, _ct), new FunctionReturn { MethodName = _methodName });
                 }
-
-                // 3. Added to Sage with its i2k2 company id, from the lead form's details, else i2k2's.
-                string _email = Either(_entered?.Email, _c.Email.NullIfWhiteSpace()?.Trim());
-                if (_email != null && (!ValidationFunctions.IsValidEmail(_email) || _email.Length > 256)) _email = null;
-                Guid _id;
-                try
-                {
-                    _id = await _databaseFunctions.ExecuteProcedureScalarAsync<Guid>(SP.CustomerCreate, new[]
-                    {
-                        P("@Name", _name), P("@ContactPerson", Cut(Either(_entered?.ContactName, _c.ContactName), 150)), P("@Email", _email),
-                        P("@Phone", Either(_entered?.Phone, PhoneOf(_c.Phone))),
-                        P("@Address", Cut(Either(_entered?.Address, _c.Address), 500)), P("@City", _city), P("@State", Cut(Either(_entered?.State, _c.State), 100)),
-                        P("@Country", Cut(Either(_entered?.Country, _c.Country), 100) ?? "India"), P("@SalesUserId", _user.Id), P("@I2k2CompanyId", _i2k2CompanyId)
-                    }, _ct);
-                }
-                catch (AppException ex)
-                {
-                    // Someone used it at the same moment, or a Sage company of that name and city is linked to another i2k2 company.
-                    Dictionary<long, Guid> _now = await SageIdsOfAsync(new[] { _i2k2CompanyId }, _ct);
-                    if (_now.TryGetValue(_i2k2CompanyId, out Guid _raced)) return (await GetRowAsync(_raced, _ct), new FunctionReturn { MethodName = _methodName });
-                    return (null, ApplicationCommonFunctions.Conflict(ex.Message, _methodName));
-                }
-
-                CustomerDto _created = await GetRowAsync(_id, _ct);
-                await SalesAudit.LogAsync(_databaseFunctions, _loggerFunctions, "CreateFromI2k2", "Customer", _id, _user,
-                    new { _created.Name, _created.City, I2k2CompanyId = _i2k2CompanyId }, _ipAddress, _ct);
-                return (_created, new FunctionReturn { MethodName = _methodName, HttpStatusCode = Constants.HttpStatusCodes.Created });
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _customer = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_customer, _functionReturn);
         }
     }
 }

@@ -125,22 +125,40 @@ namespace SageUserApi.AppFunctions
 
         public async Task<(OrderFormPdfFile file, IFunctionReturn functionReturn)> GetAsync(Guid _saleId, SalesUserContext _user, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:OrderFormPdf:Get";
+            OrderFormPdfFile _file = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            OrderFormPdfData _data = null;
+            string _path = null;
+            byte[] _content = null;
+            #endregion
+
             try
             {
                 // Same visibility as the sale page: the seller, or their manager.
-                OrderFormPdfData _data = await ReadAsync(_saleId, _user.Id, _ct);
-                if (_data == null) return (null, ApplicationCommonFunctions.NotFound("Sale not found, or it was not saved with the order form.", _methodName));
-
-                string _path = OrderFormPdfSettings.FileOf(_storage, _data.SaleNumber);
-                byte[] _content = File.Exists(_path) ? await File.ReadAllBytesAsync(_path, _ct) : await SaveAsync(_data, _ct);
-                return (new OrderFormPdfFile { Content = _content, FileName = Path.GetFileName(_path) }, new FunctionReturn { MethodName = _methodName });
+                _data = await ReadAsync(_saleId, _user.Id, _ct);
+                if (_data == null)
+                {
+                    _file = null;
+                    _functionReturn = ApplicationCommonFunctions.NotFound("Sale not found, or it was not saved with the order form.", _methodName);
+                }
+                else
+                {
+                    _path = OrderFormPdfSettings.FileOf(_storage, _data.SaleNumber);
+                    _content = File.Exists(_path) ? await File.ReadAllBytesAsync(_path, _ct) : await SaveAsync(_data, _ct);
+                    _file = new OrderFormPdfFile { Content = _content, FileName = Path.GetFileName(_path) };
+                    _functionReturn = new FunctionReturn { MethodName = _methodName };
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _file = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_file, _functionReturn);
         }
 
         private async Task<byte[]> SaveAsync(OrderFormPdfData _data, CancellationToken _ct)
@@ -156,19 +174,37 @@ namespace SageUserApi.AppFunctions
         /// <summary>The saved order as a Word file ({SaleNumber}.docx), made now from the database (not stored).</summary>
         public async Task<(OrderFormPdfFile file, IFunctionReturn functionReturn)> GetWordAsync(Guid _saleId, SalesUserContext _user, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:OrderFormPdf:GetWord";
+            OrderFormPdfFile _file = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            OrderFormPdfData _data = null;
+            byte[] _content = null;
+            #endregion
+
             try
             {
-                OrderFormPdfData _data = await ReadAsync(_saleId, _user.Id, _ct);
-                if (_data == null) return (null, ApplicationCommonFunctions.NotFound("Sale not found, or it was not saved with the order form.", _methodName));
-                byte[] _content = OrderFormWordDocument.Render(_data, _settings, _assets);
-                return (new OrderFormPdfFile { Content = _content, FileName = $"{_data.SaleNumber}.docx" }, new FunctionReturn { MethodName = _methodName });
+                _data = await ReadAsync(_saleId, _user.Id, _ct);
+                if (_data == null)
+                {
+                    _file = null;
+                    _functionReturn = ApplicationCommonFunctions.NotFound("Sale not found, or it was not saved with the order form.", _methodName);
+                }
+                else
+                {
+                    _content = OrderFormWordDocument.Render(_data, _settings, _assets);
+                    _file = new OrderFormPdfFile { Content = _content, FileName = $"{_data.SaleNumber}.docx" };
+                    _functionReturn = new FunctionReturn { MethodName = _methodName };
+                }
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _file = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_file, _functionReturn);
         }
 
         /// <summary>
@@ -177,57 +213,116 @@ namespace SageUserApi.AppFunctions
         /// </summary>
         public async Task<(OrderFormPdfFile file, IFunctionReturn functionReturn)> PreviewAsync(HttpOrderFormPreviewParams _params, string _format, SalesUserContext _user, CancellationToken _ct = default)
         {
+            #region Local Variables
             string _methodName = "F:OrderFormPdf:Preview";
+            OrderFormPdfFile _file = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            string _kind = null;
+            OrderFormPdfData _data = null;
+            List<string> _errors = null;
+            DataTable _dataTable = null;
+            DataRow _poc = null;
+            IFunctionReturn _logoRead = null;
+            DataTable _logoTable = null;
+            DataRow _product = null;
+            string _name = null;
+            bool _isDone = false;
+            #endregion
+
             try
             {
-                string _kind = (_format ?? "pdf").Trim().ToLowerInvariant();
-                if (_kind != "pdf" && _kind != "word") return (null, ApplicationCommonFunctions.BadRequest("Format must be pdf or word.", _methodName));
-                (OrderFormPdfData _data, List<string> _errors) = CleanPreview(_params);
-                if (_errors.Count > 0) return (null, OrderFormFunctions.Invalid(_errors, _methodName));
-
-                if (await I2k2PocAsync(_user, _ct) is { } _i2k2Poc)
+                _kind = (_format ?? "pdf").Trim().ToLowerInvariant();
+                if (_kind != "pdf" && _kind != "word")
                 {
-                    (_data.PocName, _data.PocEmail) = _i2k2Poc;
+                    _file = null;
+                    _functionReturn = ApplicationCommonFunctions.BadRequest("Format must be pdf or word.", _methodName);
                 }
                 else
                 {
-                    (IFunctionReturn _functionReturn, DataTable _dataTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
-                        " SELECT LTRIM(RTRIM(CONCAT(poc.FirstName, ' ', poc.LastName))) AS PocName, poc.Email AS PocEmail " +
-                        " FROM dbo.SalesUsers u JOIN dbo.SalesUsers poc ON poc.Id = ISNULL(u.ManagerId, u.Id) WHERE u.Id = @u ",
-                        new[] { P("@u", _user.Id) }, _methodName, _ct);
-                    if (!_functionReturn.Status) return (null, _functionReturn);
-                    DataRow _poc = _dataTable.FirstRow();
-                    _data.PocName = _poc?.GetText("PocName");
-                    _data.PocEmail = _poc?.GetText("PocEmail");
-                }
-
-                if (_params.ProductId.HasValue)
-                {
-                    (IFunctionReturn _logoRead, DataTable _logoTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
-                        " SELECT p.Code, pmod.Name AS ModuleName, " + LogoColumns + " FROM dbo.Products p " +
-                        " LEFT JOIN dbo.ProductModules pmod ON pmod.Id = @m AND pmod.ProductId = p.Id WHERE p.Id = @p ",
-                        new[] { P("@p", _params.ProductId.Value), P("@m", _params.ModuleId) }, _methodName, _ct);
-                    if (!_logoRead.Status) return (null, _logoRead);
-                    DataRow _product = _logoTable.FirstRow();
-                    if (_product != null)
+                    (_data, _errors) = CleanPreview(_params);
+                    if (_errors.Count > 0)
                     {
-                        _data.ProductCode = _product.GetText("Code");
-                        _data.ModuleName = _product.GetText("ModuleName");
-                        _data.ProductLogo = LogoOf(_product);
+                        _file = null;
+                        _functionReturn = OrderFormFunctions.Invalid(_errors, _methodName);
+                    }
+                    else
+                    {
+                        if (await I2k2PocAsync(_user, _ct) is { } _i2k2Poc)
+                        {
+                            (_data.PocName, _data.PocEmail) = _i2k2Poc;
+                        }
+                        else
+                        {
+                            (_functionReturn, _dataTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
+                                " SELECT LTRIM(RTRIM(CONCAT(poc.FirstName, ' ', poc.LastName))) AS PocName, poc.Email AS PocEmail " +
+                                " FROM dbo.SalesUsers u JOIN dbo.SalesUsers poc ON poc.Id = ISNULL(u.ManagerId, u.Id) WHERE u.Id = @u ",
+                                new[] { P("@u", _user.Id) }, _methodName, _ct);
+                            if (_functionReturn.Status == false)
+                            {
+                                _file = null;
+                                _isDone = true;
+                            }
+                            else
+                            {
+                                _poc = _dataTable.FirstRow();
+                                _data.PocName = _poc?.GetText("PocName");
+                                _data.PocEmail = _poc?.GetText("PocEmail");
+                            }
+                        }
+
+                        if (_isDone == false)
+                        {
+                            if (_params.ProductId.HasValue)
+                            {
+                                (_logoRead, _logoTable) = await _databaseFunctions.ExecuteSelectDataTableAsync(
+                                    " SELECT p.Code, pmod.Name AS ModuleName, " + LogoColumns + " FROM dbo.Products p " +
+                                    " LEFT JOIN dbo.ProductModules pmod ON pmod.Id = @m AND pmod.ProductId = p.Id WHERE p.Id = @p ",
+                                    new[] { P("@p", _params.ProductId.Value), P("@m", _params.ModuleId) }, _methodName, _ct);
+                                if (_logoRead.Status == false)
+                                {
+                                    _file = null;
+                                    _functionReturn = _logoRead;
+                                    _isDone = true;
+                                }
+                                else
+                                {
+                                    _product = _logoTable.FirstRow();
+                                    if (_product != null)
+                                    {
+                                        _data.ProductCode = _product.GetText("Code");
+                                        _data.ModuleName = _product.GetText("ModuleName");
+                                        _data.ProductLogo = LogoOf(_product);
+                                    }
+                                }
+                            }
+
+                            if (_isDone == false)
+                            {
+                                _name = $"OrderForm_{FileSafe(_data.CustomerName)}_{_data.OrderDate:yyyy-MM-dd}";
+                                if (_kind == "word")
+                                {
+                                    _file = new OrderFormPdfFile { Content = OrderFormWordDocument.Render(_data, _settings, _assets), FileName = _name + ".docx" };
+                                    _functionReturn = new FunctionReturn { MethodName = _methodName };
+                                }
+                                else
+                                {
+                                    OrderFormPdfFonts.EnsureRegistered(_fonts);
+                                    _file = new OrderFormPdfFile { Content = OrderFormPdfDocument.Render(_data, _settings, _assets), FileName = _name + ".pdf" };
+                                    _functionReturn = new FunctionReturn { MethodName = _methodName };
+                                }
+                            }
+                        }
                     }
                 }
-
-                string _name = $"OrderForm_{FileSafe(_data.CustomerName)}_{_data.OrderDate:yyyy-MM-dd}";
-                if (_kind == "word")
-                    return (new OrderFormPdfFile { Content = OrderFormWordDocument.Render(_data, _settings, _assets), FileName = _name + ".docx" }, new FunctionReturn { MethodName = _methodName });
-                OrderFormPdfFonts.EnsureRegistered(_fonts);
-                return (new OrderFormPdfFile { Content = OrderFormPdfDocument.Render(_data, _settings, _assets), FileName = _name + ".pdf" }, new FunctionReturn { MethodName = _methodName });
             }
             catch (Exception ex)
             {
                 _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, ApplicationCommonFunctions.SystemError(_methodName));
+                _file = null;
+                _functionReturn = ApplicationCommonFunctions.SystemError(_methodName);
             }
+
+            return (_file, _functionReturn);
         }
 
         /// <summary>Cleans the page's values (tags removed, lengths and ranges checked) into what the documents print.</summary>

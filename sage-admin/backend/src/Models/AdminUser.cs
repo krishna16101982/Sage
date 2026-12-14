@@ -1,9 +1,10 @@
 using System;
+using SageAdminApi.Models.Interfaces;
 
 namespace SageAdminApi.Models
 {
     /// <summary>Row model for dbo.AdminUsers (authentication columns).</summary>
-    public class AdminUser
+    public class AdminUser : IAdminUser
     {
         public long Id { get; set; }
         public Guid PublicId { get; set; }

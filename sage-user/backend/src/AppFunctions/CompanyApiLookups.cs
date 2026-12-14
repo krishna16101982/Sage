@@ -14,18 +14,6 @@ using Msg = SageUserApi.Globals.ApplicationConstants.Messages;
 
 namespace SageUserApi.AppFunctions
 {
-    /// <summary>GET api/user/company-api/lists: the i2k2 lists for the Add company page.</summary>
-    public class CompanyApiLists
-    {
-        public List<CompanyApiListItem> States { get; set; } = new();
-        public List<CompanyApiListItem> Industries { get; set; } = new();
-        /// <summary>Empty when i2k2's business type API is not set up or did not answer (then it is not required).</summary>
-        public List<CompanyApiListItem> BusinessTypes { get; set; } = new();
-        /// <summary>Empty when i2k2's type of customer API is not set up or did not answer (then it is not required).</summary>
-        public List<CompanyApiListItem> CustomerTypes { get; set; } = new();
-        /// <summary>Why a list is empty, for the page to show.</summary>
-        public List<string> Warnings { get; set; } = new();
-    }
 
     public interface ICompanyApiLookups
     {
@@ -65,10 +53,22 @@ namespace SageUserApi.AppFunctions
 
         public (CompanyApiLogin login, IFunctionReturn failure) LoginOf(SalesUserContext _user, string _methodName)
         {
+            #region Local Variables
             CompanyApiLogin _login = _logins.Get(_user.Id);
-            return _login != null
-                ? (_login, null)
-                : (null, FunctionReturn.Fail(Constants.ReturnMessageTypes.AppError, Msg.I2k2SignInNeeded, Constants.HttpStatusCodes.BadRequest, _methodName));
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            #endregion
+
+            if (_login != null)
+            {
+                _functionReturn = null;
+            }
+            else
+            {
+                _login = null;
+                _functionReturn = FunctionReturn.Fail(Constants.ReturnMessageTypes.AppError, Msg.I2k2SignInNeeded, Constants.HttpStatusCodes.BadRequest, _methodName);
+            }
+
+            return (_login, _functionReturn);
         }
 
         public async Task<IReadOnlyList<CompanyApiListItem>> ListAsync(string _apiName, CompanyApiLogin _login, string _stateId, CancellationToken _ct)
@@ -92,64 +92,113 @@ namespace SageUserApi.AppFunctions
 
         public async Task<(CompanyApiLists lists, IFunctionReturn functionReturn)> GetListsAsync(SalesUserContext _user, CancellationToken _ct)
         {
+            #region Local Variables
             string _methodName = "F:CompanyApi:GetLists";
-            (CompanyApiLogin _login, IFunctionReturn _failure) = LoginOf(_user, _methodName);
-            if (_failure != null) return (null, _failure);
+            CompanyApiLists _lists = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            CompanyApiLogin _login = null;
+            IFunctionReturn _failure = null;
+            Task<IReadOnlyList<CompanyApiListItem>> _states = null;
+            Task<IReadOnlyList<CompanyApiListItem>> _industries = null;
+            Task<IReadOnlyList<CompanyApiListItem>> _businessTypes = null;
+            Task<IReadOnlyList<CompanyApiListItem>> _customerTypes = null;
+            bool _isDone = false;
+            #endregion
 
-            // Asked together: i2k2 can take seconds per call.
-            Task<IReadOnlyList<CompanyApiListItem>> _states = ListAsync(CompanyApiNames.States, _login, null, _ct);
-            Task<IReadOnlyList<CompanyApiListItem>> _industries = ListAsync(CompanyApiNames.Industries, _login, null, _ct);
-            Task<IReadOnlyList<CompanyApiListItem>> _businessTypes = ListAsync(CompanyApiNames.BusinessTypes, _login, null, _ct);
-            Task<IReadOnlyList<CompanyApiListItem>> _customerTypes = ListAsync(CompanyApiNames.CustomerTypes, _login, null, _ct);
+            (_login, _failure) = LoginOf(_user, _methodName);
+            if (_failure != null)
+            {
+                _lists = null;
+                _functionReturn = _failure;
+            }
+            else
+            {
+                // Asked together: i2k2 can take seconds per call.
+                _states = ListAsync(CompanyApiNames.States, _login, null, _ct);
+                _industries = ListAsync(CompanyApiNames.Industries, _login, null, _ct);
+                _businessTypes = ListAsync(CompanyApiNames.BusinessTypes, _login, null, _ct);
+                _customerTypes = ListAsync(CompanyApiNames.CustomerTypes, _login, null, _ct);
 
-            var _lists = new CompanyApiLists();
-            try
-            {
-                _lists.States = (await _states).ToList();
-            }
-            catch (CompanyApiException ex)
-            {
-                _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, Unavailable(ex, _methodName));
-            }
-            // Each other list on its own: one that fails or comes back empty is a warning on the page (saying why), and
-            // the rest still load. Industry stays required when adding the company.
-            foreach ((Task<IReadOnlyList<CompanyApiListItem>> _task, List<CompanyApiListItem> _target, string _label) in new[]
-            {
-                (_industries, _lists.Industries, "industry"),
-                (_businessTypes, _lists.BusinessTypes, "business type"), (_customerTypes, _lists.CustomerTypes, "type of customer")
-            })
-            {
+                _lists = new CompanyApiLists();
                 try
                 {
-                    _target.AddRange(await _task);
-                    if (_target.Count == 0) _lists.Warnings.Add($"i2k2 sent an empty {_label} list.");
+                    _lists.States = (await _states).ToList();
                 }
                 catch (CompanyApiException ex)
                 {
-                    _loggerFunctions.Warning(_methodName, $"i2k2 {_label} list: {ex.Message}");
-                    _lists.Warnings.Add($"The i2k2 {_label} list could not be loaded: {ex.Message}");
+                    _loggerFunctions.Error(_methodName, ex.Message, ex);
+                    _lists = null;
+                    _functionReturn = Unavailable(ex, _methodName);
+                    _isDone = true;
+                }
+                if (_isDone == false)
+                {
+                    // Each other list on its own: one that fails or comes back empty is a warning on the page (saying why), and
+                    // the rest still load. Industry stays required when adding the company.
+                    foreach ((Task<IReadOnlyList<CompanyApiListItem>> _task, List<CompanyApiListItem> _target, string _label) in new[]
+                    {
+                        (_industries, _lists.Industries, "industry"),
+                        (_businessTypes, _lists.BusinessTypes, "business type"), (_customerTypes, _lists.CustomerTypes, "type of customer")
+                    })
+                    {
+                        try
+                        {
+                            _target.AddRange(await _task);
+                            if (_target.Count == 0) _lists.Warnings.Add($"i2k2 sent an empty {_label} list.");
+                        }
+                        catch (CompanyApiException ex)
+                        {
+                            _loggerFunctions.Warning(_methodName, $"i2k2 {_label} list: {ex.Message}");
+                            _lists.Warnings.Add($"The i2k2 {_label} list could not be loaded: {ex.Message}");
+                        }
+                    }
+                    _functionReturn = new FunctionReturn { MethodName = _methodName };
                 }
             }
-            return (_lists, new FunctionReturn { MethodName = _methodName });
+
+            return (_lists, _functionReturn);
         }
 
         public async Task<(IReadOnlyList<CompanyApiListItem> cities, IFunctionReturn functionReturn)> GetCitiesAsync(SalesUserContext _user, string _stateId, CancellationToken _ct)
         {
+            #region Local Variables
             string _methodName = "F:CompanyApi:GetCities";
+            IReadOnlyList<CompanyApiListItem> _cities = null;
+            IFunctionReturn _functionReturn = new FunctionReturn();
+            CompanyApiLogin _login = null;
+            IFunctionReturn _failure = null;
+            #endregion
+
             if (string.IsNullOrWhiteSpace(_stateId) || _stateId.Trim().Length > 20)
-                return (null, FunctionReturn.Fail(Constants.ReturnMessageTypes.ValidationError, string.Format(Msg.I2k2ChooseFromList, "state"), Constants.HttpStatusCodes.BadRequest, _methodName));
-            (CompanyApiLogin _login, IFunctionReturn _failure) = LoginOf(_user, _methodName);
-            if (_failure != null) return (null, _failure);
-            try
             {
-                return (await ListAsync(CompanyApiNames.Cities, _login, _stateId.Trim(), _ct), new FunctionReturn { MethodName = _methodName });
+                _cities = null;
+                _functionReturn = FunctionReturn.Fail(Constants.ReturnMessageTypes.ValidationError, string.Format(Msg.I2k2ChooseFromList, "state"), Constants.HttpStatusCodes.BadRequest, _methodName);
             }
-            catch (CompanyApiException ex)
+            else
             {
-                _loggerFunctions.Error(_methodName, ex.Message, ex);
-                return (null, Unavailable(ex, _methodName));
+                (_login, _failure) = LoginOf(_user, _methodName);
+                if (_failure != null)
+                {
+                    _cities = null;
+                    _functionReturn = _failure;
+                }
+                else
+                {
+                    try
+                    {
+                        _cities = await ListAsync(CompanyApiNames.Cities, _login, _stateId.Trim(), _ct);
+                        _functionReturn = new FunctionReturn { MethodName = _methodName };
+                    }
+                    catch (CompanyApiException ex)
+                    {
+                        _loggerFunctions.Error(_methodName, ex.Message, ex);
+                        _cities = null;
+                        _functionReturn = Unavailable(ex, _methodName);
+                    }
+                }
             }
+
+            return (_cities, _functionReturn);
         }
     }
 }
