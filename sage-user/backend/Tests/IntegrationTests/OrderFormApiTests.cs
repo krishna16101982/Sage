@@ -31,7 +31,7 @@ public class OrderFormApiTests
 
     private async Task<Guid> CustomerAsync(string token)
     {
-        var res = await Call(HttpMethod.Post, $"{Api}/customers", new { name = Unique("Absoft "), city = "Mumbai" }, token);
+        var res = await Call(HttpMethod.Post, $"{Api}/customers", new { name = Unique("Absoft "), state = "Maharashtra", city = "Mumbai" }, token);
         res.Status.ShouldBe(201, res.Root.ToString());
         return res.Data.GetProperty("id").GetGuid();
     }

@@ -52,6 +52,8 @@ namespace SageUserApi.Globals
             public const string InvalidGstin = "Enter a valid 15-character GSTIN (e.g. 27AAPFU0939F1ZV).";
             public const string AddressTooLong = "Address must be 500 characters or fewer.";
             public const string PlaceTooLong = "City, state and country must be 100 characters or fewer.";
+            public const string ChooseState = "Choose the state from the list.";
+            public const string ChooseCity = "Choose the city from the list of {0}. A missing city is added by an admin (Admin Panel > Settings > States and cities).";
             public const string CustomerCreated = "Company added.";
             public const string CustomerCreatedInI2k2 = "Company added in i2k2 and Sage.";
             public const string I2k2SignInNeeded = "Your i2k2 sign-in has ended (it is kept until the API restarts or it expires). Sign out and sign in again.";
@@ -115,6 +117,11 @@ namespace SageUserApi.Globals
             public const string SalesUserResetPasswordWithToken = "dbo.usp_SalesUser_ResetPasswordWithToken";
             public const string SalesUserRefreshTokenRotate = "dbo.usp_SalesUserRefreshToken_Rotate";
             public const string CustomerCreate = "dbo.usp_Customer_Create";
+            public const string StateGetAll = "dbo.usp_State_GetAll";
+            public const string CityGetByState = "dbo.usp_City_GetByState";
+            public const string PlaceCheck = "dbo.usp_Place_Check";
+            public const string LeadProductForSale = "dbo.usp_LeadProduct_ForSale";
+            public const string SettingGetValue = "dbo.usp_Setting_GetValue";
             public const string CustomerSaveI2k2Details = "dbo.usp_Customer_SaveI2k2Details";
             public const string SalesUserSyncI2k2 = "dbo.usp_SalesUser_SyncI2k2";
             public const string MasterValueEnsureI2k2 = "dbo.usp_MasterValue_EnsureI2k2";

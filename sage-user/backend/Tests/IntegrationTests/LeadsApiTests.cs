@@ -22,7 +22,7 @@ public class LeadsApiTests
 
     private async Task<Guid> CompanyAsync(string token, string name)
     {
-        var res = await Call(HttpMethod.Post, $"{Api}/customers", new { name, city = "Pune", contactPerson = "Ms. Riya Patel", email = "riya@example.com", phone = "9876543210" }, token);
+        var res = await Call(HttpMethod.Post, $"{Api}/customers", new { name, state = "Maharashtra", city = "Pune", contactPerson = "Ms. Riya Patel", email = "riya@example.com", phone = "9876543210" }, token);
         res.Status.ShouldBe(201, res.Root.ToString());
         return res.Data.GetProperty("id").GetGuid();
     }
@@ -381,6 +381,10 @@ public class LeadsApiTests
         var companyName = Unique("Nova Industries ");
         var company = await CompanyAsync(pt, companyName);
         var planId = await PlanIdAsync();
+        // The Lead lists have a product with the price-list product's name: the new lead gets it.
+        var productName = await _fx.Db.ExecuteScalarAsync<string>(
+            "SELECT p.Name FROM dbo.ProductPlans pl JOIN dbo.Products p ON p.Id = pl.ProductId WHERE pl.Id = @id", new[] { TestDb.P("@id", planId) });
+        await _fx.Db.ExecuteNonQueryAsync("INSERT dbo.LeadProducts (Name, SortOrder, IsActive) VALUES (@n, 99, 1)", new[] { TestDb.P("@n", productName) });
         var of = (await Call(HttpMethod.Get, $"{Api}/order-form/options", bearer: pt)).Data;
         int Default(string list) => of.GetProperty(list).EnumerateArray().Single(o => o.GetProperty("isDefault").GetBoolean()).GetProperty("id").GetInt32();
         object OrderBody(Guid? leadId) => new
@@ -407,6 +411,7 @@ public class LeadsApiTests
         lead.GetProperty("statusCode").GetString().ShouldBe("PROPOSAL");      // a quotation was sent
         lead.GetProperty("quoteNumber").GetString().ShouldBe(quote.Data.GetProperty("quoteNumber").GetString());
         lead.GetProperty("typeName").GetString().ShouldBe("Self Working");
+        lead.GetProperty("productName").GetString().ShouldBe(productName);   // the quotation's product
         lead.GetProperty("clientName").GetString().ShouldBe("Ms. Aditya Pillai");
         lead.GetProperty("clientEmail").GetString().ShouldBe("aditya@example.com");
         lead.GetProperty("generatedById").GetGuid().ShouldBe(person.PublicId);

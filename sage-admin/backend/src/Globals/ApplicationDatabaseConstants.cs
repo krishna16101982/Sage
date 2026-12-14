@@ -70,6 +70,10 @@ namespace SageAdminApi.Globals
             public const string SettingUpdate = "dbo.usp_Setting_Update";
             public const string MasterValueSave = "dbo.usp_MasterValue_Save";
             public const string LeadListValueSave = "dbo.usp_LeadListValue_Save";
+            public const string StateGetAll = "dbo.usp_State_GetAll";
+            public const string StateSave = "dbo.usp_State_Save";
+            public const string CityGetPaged = "dbo.usp_City_GetPaged";
+            public const string CitySave = "dbo.usp_City_Save";
             public const string SalesUserHistoryGetPaged = "dbo.usp_SalesUserHistory_GetPaged";
             public const string LeadSummary = "dbo.usp_Lead_Summary";
             public const string LeadGetPaged = "dbo.usp_Lead_GetPaged";

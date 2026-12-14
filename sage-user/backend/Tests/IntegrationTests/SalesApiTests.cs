@@ -34,7 +34,7 @@ public class SalesApiTests
 
     private async Task<Guid> CustomerAsync(string token, string? gstin = null)
     {
-        var res = await Call(HttpMethod.Post, $"{Api}/customers", new { name = Unique("Acme "), city = "Pune", gstin }, token);
+        var res = await Call(HttpMethod.Post, $"{Api}/customers", new { name = Unique("Acme "), state = "Maharashtra", city = "Pune", gstin }, token);
         res.Status.ShouldBe(201, res.Root.ToString());
         return res.Data.GetProperty("id").GetGuid();
     }
@@ -79,7 +79,7 @@ public class SalesApiTests
         var name = Unique("Umbrella ");
         var created = await Call(HttpMethod.Post, $"{Api}/customers", new
         {
-            name, city = "Noida", state = "UP", pincode = "201301", industryId = First("industries"), businessTypeId = First("businessTypes"),
+            name, city = "Noida", state = "Uttar Pradesh", pincode = "201301", industryId = First("industries"), businessTypeId = First("businessTypes"),
             customerTypeId = First("customerTypes"), contactPerson = "Asha", email = "asha@umbrella.example.com", phone = "9876543210",
             itContactName = "Dev", itContactEmail = "dev@umbrella.example.com", itContactPhone = "9876543211", monitoringContact = "Primary"
         }, token);
@@ -89,7 +89,7 @@ public class SalesApiTests
 
         var saved = await Call(HttpMethod.Put, $"{Api}/customers/{id}", new
         {
-            city = "Noida", state = "UP", pincode = "201301", contactPerson = "Asha", email = "asha@umbrella.example.com", phone = "9876543210",
+            city = "Noida", state = "Uttar Pradesh", pincode = "201301", contactPerson = "Asha", email = "asha@umbrella.example.com", phone = "9876543210",
             financeContactName = "Fin", financeContactEmail = "fin@umbrella.example.com", financeContactPhone = "9876543212", monitoringContact = "Finance",
             companyForId = First("companyFor"), clientTypeId = First("clientTypes"), distributorId = First("distributors"),
             keyAccountManagerId = me.PublicId, accountManagerId = me.PublicId
@@ -102,10 +102,10 @@ public class SalesApiTests
         saved.Data.GetProperty("keyAccountManagerId").GetGuid().ShouldBe(me.PublicId);
         saved.Data.GetProperty("itContactName").ValueKind.ShouldBe(JsonValueKind.Null);   // the edit page sends every field
 
-        var wrong = await Call(HttpMethod.Put, $"{Api}/customers/{id}", new { city = "Noida", distributorId = First("clientTypes") }, token);
+        var wrong = await Call(HttpMethod.Put, $"{Api}/customers/{id}", new { state = "Uttar Pradesh", city = "Noida", distributorId = First("clientTypes") }, token);
         wrong.Status.ShouldBe(400);
         wrong.FirstMessage.ShouldBe("Choose the distributor from the list");
-        (await Call(HttpMethod.Put, $"{Api}/customers/{id}", new { city = "Noida", pan = "1234" }, token)).Status.ShouldBe(400);
+        (await Call(HttpMethod.Put, $"{Api}/customers/{id}", new { state = "Uttar Pradesh", city = "Noida", pan = "1234" }, token)).Status.ShouldBe(400);
         (await Call(HttpMethod.Get, $"{Api}/customers/options")).Status.ShouldBe(401);
     }
 
@@ -114,7 +114,7 @@ public class SalesApiTests
     {
         var token = await TokenAsync(await SalesData.CreateAsync(_fx.Db));
         var name = Unique("Indigo Tech ");
-        var created = await Call(HttpMethod.Post, $"{Api}/customers", new { name, city = "Pune", contactPerson = "Ms. Tara Khan", contactDesignation = "IT Manager" }, token);
+        var created = await Call(HttpMethod.Post, $"{Api}/customers", new { name, state = "Maharashtra", city = "Pune", contactPerson = "Ms. Tara Khan", contactDesignation = "IT Manager" }, token);
         created.Status.ShouldBe(201, created.Root.ToString());
         created.Data.GetProperty("contactDesignation").GetString().ShouldBe("IT Manager");
         var id = created.Data.GetProperty("id").GetGuid();
@@ -123,7 +123,7 @@ public class SalesApiTests
         var other = await TokenAsync(await SalesData.CreateAsync(_fx.Db));
         var gstin = "27AAPFU" + Random.Shared.Next(1000, 9999) + "F1ZV";   // a valid, (almost surely) unused GSTIN
         var saved = await Call(HttpMethod.Put, $"{Api}/customers/{id}",
-            new { name, contactPerson = "Mr. Rohan Nair", contactDesignation = "CFO", phone = "9876543210", email = "rohan@example.com", gstin, address = "Plot 7", city = "Mumbai", state = "MH" }, other);
+            new { name, contactPerson = "Mr. Rohan Nair", contactDesignation = "CFO", phone = "9876543210", email = "rohan@example.com", gstin, address = "Plot 7", city = "Mumbai", state = "Maharashtra" }, other);
         saved.Status.ShouldBe(200, saved.Root.ToString());
         saved.Data.GetProperty("name").GetString().ShouldBe(name);
         saved.Data.GetProperty("contactPerson").GetString().ShouldBe("Mr. Rohan Nair");
@@ -132,15 +132,15 @@ public class SalesApiTests
         saved.Data.GetProperty("city").GetString().ShouldBe("Mumbai");
 
         // Sending another name is refused; leaving it out keeps it.
-        var renamed = await Call(HttpMethod.Put, $"{Api}/customers/{id}", new { name = "Something Else", city = "Mumbai" }, token);
+        var renamed = await Call(HttpMethod.Put, $"{Api}/customers/{id}", new { name = "Something Else", state = "Maharashtra", city = "Mumbai" }, token);
         renamed.Status.ShouldBe(400);
         renamed.FirstMessage.ShouldBe("The company name cannot be changed.");
-        (await Call(HttpMethod.Put, $"{Api}/customers/{id}", new { city = "Pune", phone = "123" }, token)).Status.ShouldBe(400);   // bad phone
-        var longTitle = await Call(HttpMethod.Put, $"{Api}/customers/{id}", new { city = "Pune", contactDesignation = new string('x', 101) }, token);
+        (await Call(HttpMethod.Put, $"{Api}/customers/{id}", new { state = "Maharashtra", city = "Pune", phone = "123" }, token)).Status.ShouldBe(400);   // bad phone
+        var longTitle = await Call(HttpMethod.Put, $"{Api}/customers/{id}", new { state = "Maharashtra", city = "Pune", contactDesignation = new string('x', 101) }, token);
         longTitle.Status.ShouldBe(400);
         longTitle.FirstMessage.ShouldBe("Designation must be 100 characters or fewer.");
-        (await Call(HttpMethod.Put, $"{Api}/customers/{id}", new { city = "Pune" }, token)).Data.GetProperty("name").GetString().ShouldBe(name);
-        (await Call(HttpMethod.Put, $"{Api}/customers/{Guid.NewGuid()}", new { city = "Pune" }, token)).Status.ShouldBe(404);
+        (await Call(HttpMethod.Put, $"{Api}/customers/{id}", new { state = "Maharashtra", city = "Pune" }, token)).Data.GetProperty("name").GetString().ShouldBe(name);
+        (await Call(HttpMethod.Put, $"{Api}/customers/{Guid.NewGuid()}", new { state = "Maharashtra", city = "Pune" }, token)).Status.ShouldBe(404);
         (await _fx.Db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.AuditLogs WHERE Action = 'Update' AND EntityType = 'Customer' AND EntityId = @id",
             new[] { TestDb.P("@id", id.ToString()) })).ShouldBe(2);
     }
@@ -159,11 +159,11 @@ public class SalesApiTests
         var found = await Call(HttpMethod.Get, $"{Api}/customers?search={Uri.EscapeDataString(name)}", bearer: token);
         found.Data.GetProperty("totalCount").GetInt32().ShouldBe(1);
 
-        (await Call(HttpMethod.Post, $"{Api}/customers", new { name = Unique("Other "), gstin = "27AAPFU0939F1ZV" }, token)).Status.ShouldBe(409);
-        (await Call(HttpMethod.Post, $"{Api}/customers", new { name, city = "Mumbai" }, token)).Status.ShouldBe(409);
-        (await Call(HttpMethod.Post, $"{Api}/customers", new { name, city = "Delhi" }, token)).Status.ShouldBe(201); // same name, other city
+        (await Call(HttpMethod.Post, $"{Api}/customers", new { name = Unique("Other "), gstin = "27AAPFU0939F1ZV", state = "Maharashtra", city = "Pune" }, token)).Status.ShouldBe(409);
+        (await Call(HttpMethod.Post, $"{Api}/customers", new { name, state = "Maharashtra", city = "Mumbai" }, token)).Status.ShouldBe(409);
+        (await Call(HttpMethod.Post, $"{Api}/customers", new { name, state = "Delhi", city = "Delhi" }, token)).Status.ShouldBe(201); // same name, other city
 
-        var bad = await Call(HttpMethod.Post, $"{Api}/customers", new { name = "", gstin = "12345", email = "nope" }, token);
+        var bad = await Call(HttpMethod.Post, $"{Api}/customers", new { name = "", gstin = "12345", email = "nope", state = "Maharashtra", city = "Pune" }, token);
         bad.Status.ShouldBe(400);
         bad.Root.GetProperty("message").GetArrayLength().ShouldBe(3);
     }
@@ -176,7 +176,7 @@ public class SalesApiTests
 
         // Company name up to 255 characters (DDL 051), contact name up to 50.
         var longName = Long(255);
-        var ok = await Call(HttpMethod.Post, $"{Api}/customers", new { name = longName, contactPerson = new string('A', 50), city = "Pune", pincode = "411001" }, token);
+        var ok = await Call(HttpMethod.Post, $"{Api}/customers", new { name = longName, contactPerson = new string('A', 50), state = "Maharashtra", city = "Pune", pincode = "411001" }, token);
         ok.Status.ShouldBe(201, ok.Root.ToString());
         ok.Data.GetProperty("name").GetString().ShouldBe(longName);
 
@@ -190,8 +190,8 @@ public class SalesApiTests
         (await Refused(new { name = Unique("Acme "), contactPerson = new string('A', 51) })).ShouldContain("Contact name must be 50 characters or fewer.");
         foreach (var pin in new[] { "12345", "1234567", "abcdef", "011001" })
             (await Refused(new { name = Unique("Acme "), pincode = pin })).ShouldContain("Enter a 6-digit pin code.", pin);
-        (await Refused(new { name = Unique("Acme "), email = "kumar@gmail" })).Length.ShouldBe(1);
-        (await Refused(new { name = Unique("Acme "), phone = "98765" })).Length.ShouldBe(1);
+        (await Refused(new { name = Unique("Acme "), email = "kumar@gmail", state = "Maharashtra", city = "Pune" })).Length.ShouldBe(1);
+        (await Refused(new { name = Unique("Acme "), phone = "98765", state = "Maharashtra", city = "Pune" })).Length.ShouldBe(1);
     }
 
     [Fact]

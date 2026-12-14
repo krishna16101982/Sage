@@ -18,6 +18,6 @@ namespace SageUserApi.Models.Interfaces
         int PasswordResetMinutes { get; set; }
         string FrontendBaseUrl { get; set; }
         string LoginSource { get; set; }
-        bool UsesCompanyApi { get; }
+        int LoginSourceCacheSeconds { get; set; }
     }
 }

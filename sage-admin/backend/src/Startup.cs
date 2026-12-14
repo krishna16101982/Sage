@@ -232,6 +232,7 @@ namespace SageAdminApi
             services.AddSageCompanyApi(Configuration);
             services.AddScoped<IMasterValueFunctions, MasterValueFunctions>();
             services.AddScoped<ILeadListFunctions, LeadListFunctions>();
+            services.AddScoped<IPlaceFunctions, PlaceFunctions>();
             services.AddScoped<ILeadSummaryFunctions, LeadSummaryFunctions>();
             services.AddScoped<IAdminLeadFunctions, AdminLeadFunctions>();
         }

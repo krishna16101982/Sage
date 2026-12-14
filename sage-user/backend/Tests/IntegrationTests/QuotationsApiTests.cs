@@ -41,7 +41,7 @@ public class QuotationsApiTests
         var person = await SalesData.CreateAsync(_fx.Db, "SalesPerson", manager);
         var pt = await TokenAsync(person);
         var options = (await Call(HttpMethod.Get, $"{Api}/leads/options", bearer: pt)).Data;
-        var company = (await Call(HttpMethod.Post, $"{Api}/customers", new { name = Unique("Quote Co "), city = "Pune", contactPerson = "Ms. Riya Patel" }, pt)).Data.GetProperty("id").GetGuid();
+        var company = (await Call(HttpMethod.Post, $"{Api}/customers", new { name = Unique("Quote Co "), state = "Maharashtra", city = "Pune", contactPerson = "Ms. Riya Patel" }, pt)).Data.GetProperty("id").GetGuid();
         var lead = await Call(HttpMethod.Post, $"{Api}/leads", new
         {
             customerId = company, statusId = StatusId(options, status), typeId = 1, generatedById = person.PublicId, assignedId = person.PublicId,

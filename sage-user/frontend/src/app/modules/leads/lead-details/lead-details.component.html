@@ -50,7 +50,6 @@
               <label class="field-label">Street Address
                 <input class="field" name="clientAddress" maxlength="500" [disabled]="ro" [ngModel]="form().clientAddress" (ngModelChange)="set('clientAddress', $event)" />
               </label>
-              @if (places.on()) {
                 <label class="field-label">State
                   <select class="field" name="clientState" [disabled]="ro" [ngModel]="form().clientState" (ngModelChange)="chooseState($event)">
                     <option value="">{{ places.wait('state', form().clientState) }}</option>
@@ -63,14 +62,6 @@
                     @for (n of places.names(places.cities(), form().clientCity); track n) { <option [value]="n">{{ n }}</option> }
                   </select>
                 </label>
-              } @else {
-                <label class="field-label">State
-                  <input class="field" name="clientState" maxlength="100" [disabled]="ro" [ngModel]="form().clientState" (ngModelChange)="set('clientState', $event)" />
-                </label>
-                <label class="field-label">City
-                  <input class="field" name="clientCity" maxlength="100" [disabled]="ro" [ngModel]="form().clientCity" (ngModelChange)="set('clientCity', $event)" />
-                </label>
-              }
               <label class="field-label">Country
                 <input class="field" name="clientCountry" maxlength="100" [disabled]="ro" [ngModel]="form().clientCountry" (ngModelChange)="set('clientCountry', $event)" />
               </label>

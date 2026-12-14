@@ -43,11 +43,13 @@ namespace SageUserApi.AppFunctions
         private readonly IPasswordResetNotifier _passwordResetNotifier;
         private readonly ICompanyApiClient _companyApi;
         private readonly ICompanyApiUserLogins _companyApiLogins;
+        private readonly ILoginSourceFunctions _loginSource;
 
         public AuthFunctions(ILoggerFunctions __loggerFunctions, IDatabaseFunctions __databaseFunctions, ITokenFunctions __tokenFunctions,
             IOptions<JwtIssuerOptions> __jwtIssuerOptions, IOptions<AuthSettings> __authSettings, IPasswordResetNotifier __passwordResetNotifier,
-            ICompanyApiClient __companyApi, ICompanyApiUserLogins __companyApiLogins)
+            ICompanyApiClient __companyApi, ICompanyApiUserLogins __companyApiLogins, ILoginSourceFunctions __loginSource)
         {
+            _loginSource = __loginSource;
             _companyApi = __companyApi;
             _companyApiLogins = __companyApiLogins;
             _passwordResetNotifier = __passwordResetNotifier;
@@ -264,7 +266,7 @@ namespace SageUserApi.AppFunctions
             }
         }
 
-        private CurrentSalesUserResponse ToResponse(SalesUser _user) => new CurrentSalesUserResponse
+        private static CurrentSalesUserResponse ToResponse(SalesUser _user, bool _usesCompanyApi) => new CurrentSalesUserResponse
         {
             Id = _user.PublicId,
             Username = _user.Username,
@@ -274,18 +276,18 @@ namespace SageUserApi.AppFunctions
             Role = _user.Role,
             IsManager = _user.Role == ApplicationDatabaseConstants.SalesRoles.SalesManager,
             ManagerName = _user.ManagerName,
-            MustChangePassword = _user.MustChangePassword && !_authSettings.UsesCompanyApi, // with i2k2 the password is changed there
+            MustChangePassword = _user.MustChangePassword && !_usesCompanyApi, // with i2k2 the password is changed there
             CanRequestCancellation = _user.CanRequestCancellation && _user.Role == ApplicationDatabaseConstants.SalesRoles.SalesPerson
         };
 
-        private AuthResult BuildAuthResult(SalesUser _user, string _rawRefresh, DateTime _refreshExpires)
+        private AuthResult BuildAuthResult(SalesUser _user, string _rawRefresh, DateTime _refreshExpires, bool _usesCompanyApi)
         {
             (string _accessToken, int _expiresIn) = _tokenFunctions.CreateAccessToken(_user);
             return new AuthResult
             {
                 RefreshToken = _rawRefresh,
                 RefreshTokenExpiresAtUtc = _refreshExpires,
-                Response = new LoginResponse { AccessToken = _accessToken, ExpiresIn = _expiresIn, User = ToResponse(_user) }
+                Response = new LoginResponse { AccessToken = _accessToken, ExpiresIn = _expiresIn, User = ToResponse(_user, _usesCompanyApi) }
             };
         }
 
@@ -351,7 +353,7 @@ namespace SageUserApi.AppFunctions
                     {
                         // AuthSettings:LoginSource: the password is checked by i2k2, or against Sage's own hash.
                         _companyLogin = null;
-                        if (_authSettings.UsesCompanyApi)
+                        if (await _loginSource.UsesCompanyApiAsync(_ct))
                         {
                             (_ok, _login, _failure) = await CheckWithCompanyApiAsync(_user, _identifier, _password, _ipAddress, _userAgent, _methodName, _ct);
                             if (_failure != null)
@@ -401,7 +403,7 @@ namespace SageUserApi.AppFunctions
                                 // The i2k2 login_token stays on this server (memory) for the company APIs; it is never sent to the browser.
                                 if (_companyLogin != null) _companyApiLogins.Set(_user.Id, _companyLogin);
                                 await RecordAttemptAsync(_user.Id, _identifier, true, null, _ipAddress, _userAgent, _ct);
-                                _authResult = BuildAuthResult(_user, _raw, _expires);
+                                _authResult = BuildAuthResult(_user, _raw, _expires, await _loginSource.UsesCompanyApiAsync(_ct));
                                 _functionReturn = new FunctionReturn { MethodName = _methodName };
                             }
                         }
@@ -500,7 +502,7 @@ namespace SageUserApi.AppFunctions
                             }
                             if (_isDone == false)
                             {
-                                _authResult = BuildAuthResult(_user, _newRaw, _newExpires);
+                                _authResult = BuildAuthResult(_user, _newRaw, _newExpires, await _loginSource.UsesCompanyApiAsync(_ct));
                                 _functionReturn = new FunctionReturn { MethodName = _methodName };
                             }
                         }
@@ -564,7 +566,7 @@ namespace SageUserApi.AppFunctions
 
             try
             {
-                if (_authSettings.UsesCompanyApi)
+                if (await _loginSource.UsesCompanyApiAsync(_ct))
                 {
                     _functionReturn = PasswordManagedElsewhere(_methodName);
                 }
@@ -626,7 +628,7 @@ namespace SageUserApi.AppFunctions
 
             try
             {
-                if (_authSettings.UsesCompanyApi)
+                if (await _loginSource.UsesCompanyApiAsync(_ct))
                 {
                     _functionReturn = PasswordManagedElsewhere(_methodName);
                 }
@@ -677,7 +679,7 @@ namespace SageUserApi.AppFunctions
 
             try
             {
-                if (_authSettings.UsesCompanyApi)
+                if (await _loginSource.UsesCompanyApiAsync(_ct))
                 {
                     _functionReturn = PasswordManagedElsewhere(_methodName);
                 }
@@ -744,7 +746,7 @@ namespace SageUserApi.AppFunctions
                 }
                 else
                 {
-                    _currentUser = ToResponse(_user);
+                    _currentUser = ToResponse(_user, await _loginSource.UsesCompanyApiAsync(_ct));
                     _functionReturn = new FunctionReturn { MethodName = _methodName };
                 }
             }

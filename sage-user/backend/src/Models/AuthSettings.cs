@@ -20,13 +20,13 @@ namespace SageUserApi.Models
         /// <summary>The User Panel's address, used to build the reset link.</summary>
         public string FrontendBaseUrl { get; set; } = "http://localhost:4300";
         /// <summary>
-        /// Where the password is checked at sign-in: "CompanyApi" (the i2k2 login API; appsettings.json sets this) or "Database"
-        /// (Sage's own; used when the setting is missing).
+        /// Leave empty: the Admin Panel setting "User Panel sign-in" (Auth.LoginSource) decides, and can be changed any time.
+        /// Set it ("Database" or "CompanyApi") only to force one source on this server; it then wins over the Admin Panel.
         /// With CompanyApi the person signs in with their i2k2 email and password, must also be an active Sage sales user with
         /// that email, and change / forgot password are turned off (they are done in i2k2).
         /// </summary>
-        public string LoginSource { get; set; } = ApplicationConstants.LoginSources.Database;
-
-        public bool UsesCompanyApi => string.Equals(LoginSource?.Trim(), ApplicationConstants.LoginSources.CompanyApi, StringComparison.OrdinalIgnoreCase);
+        public string LoginSource { get; set; } = string.Empty;
+        /// <summary>How long the Admin Panel setting is kept before it is read again (seconds; 0 = every time).</summary>
+        public int LoginSourceCacheSeconds { get; set; } = 30;
     }
 }

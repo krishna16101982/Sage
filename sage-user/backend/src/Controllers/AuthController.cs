@@ -26,9 +26,12 @@ namespace SageUserApi.Controllers
         private readonly ILoggerFunctions _loggerFunctions;
         private readonly IApiResponse _apiResponse;
         private readonly AuthSettings _authSettings;
+        private readonly ILoginSourceFunctions _loginSource;
 
-        public AuthController(ILoggerFunctions __loggerFunctions, IAuthFunctions __authFunctions, IApiResponse __apiResponse, IOptions<AuthSettings> __authSettings)
+        public AuthController(ILoggerFunctions __loggerFunctions, IAuthFunctions __authFunctions, IApiResponse __apiResponse, IOptions<AuthSettings> __authSettings,
+            ILoginSourceFunctions __loginSource)
         {
+            _loginSource = __loginSource;
             _loggerFunctions = __loggerFunctions;
             _authFunctions = __authFunctions;
             _apiResponse = __apiResponse;
@@ -55,15 +58,32 @@ namespace SageUserApi.Controllers
 
         #endregion
 
-        /// <summary>What the sign-in page shows: where the password is checked (AuthSettings:LoginSource) and whether Sage
-        /// offers change / forgot password (not with i2k2).</summary>
+        /// <summary>What the sign-in page shows: where the password is checked (Admin Panel > Settings > User Panel sign-in,
+        /// or AuthSettings:LoginSource when the server forces it) and whether Sage offers change / forgot password (not with i2k2).</summary>
         [HttpGet("options")]
         [AllowAnonymous]
-        public IActionResult Options() => Ok(_apiResponse.Success(new AuthOptionsResponse
+        public async Task<IActionResult> Options(CancellationToken _ct)
         {
-            LoginSource = _authSettings.UsesCompanyApi ? ApplicationConstants.LoginSources.CompanyApi : ApplicationConstants.LoginSources.Database,
-            CanChangePassword = !_authSettings.UsesCompanyApi
-        }));
+            //*************************************************************
+            // Required Permission: AllowAnonymous
+            //*************************************************************
+            string _methodName = "C:Auth:Options";
+            try
+            {
+                string _source = await _loginSource.GetAsync(_ct);
+                //good return
+                return Ok(_apiResponse.Success(new AuthOptionsResponse
+                {
+                    LoginSource = _source,
+                    CanChangePassword = _source != ApplicationConstants.LoginSources.CompanyApi
+                }));
+            }
+            catch (Exception ex)
+            {
+                _loggerFunctions.Error(_methodName, ex.Message, ex);
+                return ApplicationCommonFunctions.SystemErrorResult(_apiResponse);
+            }
+        }
 
         /// <summary>Sales user sign-in (password checked where AuthSettings:LoginSource says). Returns the access token and
         /// user; sets the refresh-token cookie.</summary>

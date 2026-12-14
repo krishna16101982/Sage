@@ -124,6 +124,8 @@ namespace SageUserApi
             services.AddScoped<IAuthFunctions, AuthFunctions>();
             services.AddScoped<ISalesUserContextFunctions, SalesUserContextFunctions>();
             services.AddScoped<ICatalogFunctions, CatalogFunctions>();
+            services.AddScoped<IPlaceFunctions, PlaceFunctions>();
+            services.AddScoped<ILoginSourceFunctions, LoginSourceFunctions>();
             services.AddScoped<ICustomerFunctions, CustomerFunctions>();
             services.AddScoped<ISaleFunctions, SaleFunctions>();
             services.AddScoped<IOrderFormFunctions, OrderFormFunctions>();

@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import type { PagedResult } from '../../shared/interfaces/api.interface';
 import type { CompanyOptions } from '../../shared/interfaces/company-details.interface';
-import type { Customer, CustomerInput, CustomerQuery, I2k2CompanyDetails, I2k2CompanyInput, I2k2CompanyMatch, I2k2ListItem, I2k2Lists } from '../../shared/interfaces/customer.interface';
+import type { Customer, CustomerInput, CustomerQuery, I2k2CompanyDetails, I2k2CompanyInput, I2k2CompanyMatch, I2k2ListItem, I2k2Lists, PlaceOption } from '../../shared/interfaces/customer.interface';
 import { GlobalRestService, toQuery } from '../rest/global-rest-service';
 
 /** /api/user/customers — shared customers: search and add. */
@@ -19,6 +19,9 @@ export class CustomersService {
   update = (id: string, data: CustomerInput) => this.rest.put<Customer>(`${this.base}/${id}`, data);
   /** Signing in through i2k2: the Add company page's lists from i2k2 (states, industries, business types, types of customer). */
   i2k2Lists = () => this.rest.get<I2k2Lists>('/api/user/company-api/lists');
+  /** Sign-in from Sage's own database: the State and City drop-downs (Admin Panel > Settings > States and cities). */
+  states = () => this.rest.get<PlaceOption[]>('/api/user/places/states');
+  stateCities = (stateId: number) => this.rest.get<PlaceOption[]>(`/api/user/places/states/${stateId}/cities`);
   /** The i2k2 cities of one state (its i2k2 state id). */
   i2k2Cities = (stateId: string) => this.rest.get<I2k2ListItem[]>(`/api/user/company-api/cities${toQuery({ stateId })}`);
   /** Signing in through i2k2: companies found in i2k2 (not Sage's list). */

@@ -1,0 +1,133 @@
+<div class="stack max-w-4xl">
+  <div class="page-header">
+    <div class="stack-xs">
+      <a class="link-button text-sm" routerLink="/settings">← Settings</a>
+      <span class="page-eyebrow">Administration</span>
+      <h1 class="page-title">States and cities</h1>
+    </div>
+  </div>
+  <p class="hint">
+    When the User Panel signs in from Sage's own database, its Add company and lead pages offer only these states and the
+    active cities of the chosen state. A missing city is added here. A value is turned off, never removed: companies keep
+    the names they were saved with.
+    @if (!canEdit) { You can view the lists; changing them needs the Settings · Edit permission. }
+  </p>
+
+  @if (error()) { <app-alert kind="error">{{ error() }}</app-alert> }
+  @if (notice()) { <app-alert kind="success">{{ notice() }}</app-alert> }
+
+  <!-- Cities -->
+  <section class="card">
+    <header class="card-header row">
+      <h2 class="section-title">Cities</h2>
+      <span class="spacer"></span>
+      @if (canEdit && !cityDraft() && !stateDraft()) { <button type="button" class="btn btn-secondary" (click)="addCity()">Add city</button> }
+    </header>
+    <div class="card-body stack-sm">
+      <div class="row-tight" style="flex-wrap: wrap">
+        <select class="field field-inline w-72" name="stateFilter" aria-label="State" [(ngModel)]="stateId" (ngModelChange)="filterChanged()">
+          <option [ngValue]="null">All states</option>
+          @for (s of states() ?? []; track s.id) { <option [ngValue]="s.id">{{ s.name }}{{ s.isActive ? '' : ' (off)' }}</option> }
+        </select>
+        <input class="field field-inline w-72" name="search" aria-label="Search cities" placeholder="Search city" [(ngModel)]="search" (ngModelChange)="filterChanged(true)" />
+        <select class="field field-inline" name="status" aria-label="Status" [(ngModel)]="status" (ngModelChange)="filterChanged()">
+          <option value="">On and off</option>
+          <option value="Active">On</option>
+          <option value="Inactive">Off</option>
+        </select>
+      </div>
+
+      @if (cityDraft(); as d) {
+        <div class="stack-sm" style="padding: 12px; border: 1px solid var(--border, #e2e8f0); border-radius: 6px">
+          <strong>{{ d.id === null ? 'Add city' : 'Edit city' }}</strong>
+          <div class="row-tight" style="flex-wrap: wrap; align-items: flex-end">
+            <label class="field-label">State
+              <select class="field" name="cityState" [ngModel]="d.stateId" (ngModelChange)="setCity('stateId', $event)">
+                <option [ngValue]="null">— Select state —</option>
+                @for (s of stateChoices(); track s.id) { <option [ngValue]="s.id">{{ s.name }}{{ s.isActive ? '' : ' (off)' }}</option> }
+              </select>
+            </label>
+            <label class="field-label">City
+              <input class="field" name="cityName" maxlength="100" [ngModel]="d.name" (ngModelChange)="setCity('name', $event)" />
+            </label>
+            <label class="checkbox-label"><input type="checkbox" name="cityActive" [ngModel]="d.isActive" (ngModelChange)="setCity('isActive', $event)" /> On</label>
+            <span class="spacer"></span>
+            <button type="button" class="btn btn-secondary" (click)="cityDraft.set(null)">Cancel</button>
+            <button type="button" class="btn btn-primary" [disabled]="saving() || !d.stateId || !d.name.trim()" (click)="saveCity()">{{ saving() ? 'Saving...' : 'Save' }}</button>
+          </div>
+          @if (draftError()) { <app-alert kind="error">{{ draftError() }}</app-alert> }
+        </div>
+      }
+    </div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr><th>City</th><th>State</th><th>Status</th><th class="amount">Companies</th><th></th></tr>
+        </thead>
+        <tbody>
+          @for (c of cities()?.items ?? []; track c.id) {
+            <tr>
+              <td class="font-medium">{{ c.name }}</td>
+              <td>{{ c.stateName }}@if (!c.stateIsActive) { <span class="hint"> (state off)</span> }</td>
+              <td>@if (c.isActive) { <span class="badge badge-success">On</span> } @else { <span class="badge">Off</span> }</td>
+              <td class="amount">{{ c.usedBy }}</td>
+              <td class="amount">@if (canEdit && !cityDraft() && !stateDraft()) { <button type="button" class="link-button text-sm" (click)="editCity(c)">Edit</button> }</td>
+            </tr>
+          } @empty {
+            <tr><td colspan="5" class="table-empty">{{ loadingCities() ? 'Loading...' : 'No cities match.' }}</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    @if (cities(); as d) {
+      <app-pagination [page]="d.page" [totalPages]="d.totalPages" [totalCount]="d.totalCount" (pageChange)="goTo($event)" />
+    }
+  </section>
+
+  <!-- States -->
+  <section class="card">
+    <header class="card-header row">
+      <h2 class="section-title">States and union territories</h2>
+      <span class="spacer"></span>
+      @if (canEdit && !cityDraft() && !stateDraft()) { <button type="button" class="btn btn-secondary" (click)="addState()">Add state</button> }
+    </header>
+    @if (stateDraft(); as d) {
+      <div class="card-body stack-sm">
+        <div class="row-tight" style="flex-wrap: wrap; align-items: flex-end">
+          <label class="field-label">Name
+            <input class="field" name="stateName" maxlength="100" [ngModel]="d.name" (ngModelChange)="setState('name', $event)" />
+          </label>
+          <label class="field-label">Order
+            <input class="field" name="stateOrder" type="number" min="0" max="10000" [ngModel]="d.sortOrder" (ngModelChange)="setState('sortOrder', $event)" />
+          </label>
+          <label class="checkbox-label"><input type="checkbox" name="stateActive" [ngModel]="d.isActive" (ngModelChange)="setState('isActive', $event)" /> On</label>
+          <span class="spacer"></span>
+          <button type="button" class="btn btn-secondary" (click)="stateDraft.set(null)">Cancel</button>
+          <button type="button" class="btn btn-primary" [disabled]="saving() || !d.name.trim()" (click)="saveState()">{{ saving() ? 'Saving...' : 'Save' }}</button>
+        </div>
+        @if (draftError()) { <app-alert kind="error">{{ draftError() }}</app-alert> }
+      </div>
+    }
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr><th>Name</th><th class="amount">Order</th><th>Status</th><th class="amount">Cities on</th><th class="amount">Companies</th><th></th></tr>
+        </thead>
+        <tbody>
+          @for (s of states() ?? []; track s.id) {
+            <tr>
+              <td class="font-medium">{{ s.name }}</td>
+              <td class="amount">{{ s.sortOrder }}</td>
+              <td>@if (s.isActive) { <span class="badge badge-success">On</span> } @else { <span class="badge">Off</span> }</td>
+              <td class="amount"><button type="button" class="link-button" (click)="showCitiesOf(s)">{{ s.activeCityCount }} / {{ s.cityCount }}</button></td>
+              <td class="amount">{{ s.usedBy }}</td>
+              <td class="amount">@if (canEdit && !cityDraft() && !stateDraft()) { <button type="button" class="link-button text-sm" (click)="editState(s)">Edit</button> }</td>
+            </tr>
+          } @empty {
+            <tr><td colspan="6" class="table-empty">{{ states() ? 'No states yet.' : 'Loading...' }}</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>

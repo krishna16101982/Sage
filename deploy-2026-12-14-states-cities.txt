@@ -1,0 +1,207 @@
+#####################################################################################################################
+#  Sage deploy 2026-12-14 (2)  -  everything since this morning's deploy
+#  - States and cities: dbo.States + dbo.Cities (36 states / UTs, ~300 cities), Admin Panel > Settings > States and
+#    cities. With "LoginSource": "Database" the User Panel's Add / Edit company and lead pages pick State and City from
+#    these lists, and the User API accepts only them for a new company (or a changed state / city).
+#  - Quotation saved with "No lead": its new Proposal lead gets the quotation's product; older such leads are fixed once.
+#  - Add / Edit company: IT contact is optional; "(Cacti / Zabbix)" removed from the monitoring option (both panels).
+#  - Admin Panel > Settings > card "Company API (i2k2)": drop-down Sage database / i2k2 company API, changeable any time
+#    (the User API picks it up within 30 seconds, the User Panel within a minute). No more editing the settings file.
+#  All 4 apps + 3 release scripts. Checked on 2026-12-14: both APIs build, both panels type-check,
+#  User API tests 78/78, Admin API tests 367/367, all 3 release scripts parse, checksums match the source files.
+#  Run the commands yourself in PowerShell, one block at a time, top to bottom.
+#####################################################################################################################
+
+
+=====================================================================================================================
+ PART A - ON YOUR PC
+=====================================================================================================================
+
+# ---- A1. Local database first (recommended) ----
+cd D:\Project\Sage\sage-admin\backend\database\Scripts
+
+.\Deploy-Database.ps1 -Server 'localhost\SQLEXPRESS' -Database SageAdmin_Dev
+#   Expect: apply DDL/059_Create_States_Cities.sql, apply SeedData/024_Seed_States_Cities.sql,
+#           apply SeedData/025_Fix_QuoteLeads_Product.sql, apply SeedData/026_Seed_LoginSource_Setting.sql, then "Done.".
+#   (Your PC's User API settings file no longer sets LoginSource: the new Admin setting decides there too.)
+
+sqlcmd -S 'localhost\SQLEXPRESS' -E -d SageAdmin_Dev -C -Q "SET NOCOUNT ON; SELECT (SELECT COUNT(*) FROM dbo.States) AS States, (SELECT COUNT(*) FROM dbo.Cities) AS Cities"
+#   States 36, Cities about 300.
+
+
+# ---- A2. Commit and push (optional, but then the server matches git) ----
+cd D:\Project\Sage
+
+git add -A -- . ':!sage.bak' ':!**/PublishProfiles/**'
+
+git status --short
+#   Check: sage.bak, .env, PublishProfiles, appsettings.Local.json and companyapi-endpoints.json must NOT be in the list.
+
+git commit -m "States and cities lists; data source switch in Admin Settings; quotation leads get their product; IT contact optional" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+
+git push
+
+
+# ---- A3. Build the 4 apps + the 3 release scripts into one deploy folder ----
+#   Close Visual Studio, extra browser tabs and any "ng serve" / dotnet windows first: the panel builds need memory.
+dotnet build-server shutdown
+
+$release = '2026-12-14b'
+
+$deploy  = "D:\SageDeploy\$release"
+
+if (Test-Path $deploy) { Remove-Item $deploy -Recurse -Force }
+
+New-Item -ItemType Directory -Force "$deploy\Database\Releases" | Out-Null
+
+# Admin API
+dotnet publish D:\Project\Sage\sage-admin\backend\src\SageAdminApi.csproj -c Release -o "$deploy\AdminAPI"
+
+# User API
+dotnet publish D:\Project\Sage\sage-user\backend\src\SageUserApi.csproj -c Release -o "$deploy\UserAPI"
+
+# Admin Panel
+cd D:\Project\Sage\sage-admin\frontend-angular
+
+npm run build
+#   "JavaScript heap out of memory"?  run:  $env:NODE_OPTIONS = "--max-old-space-size=4096"   then npm run build again
+
+Copy-Item -Recurse dist\sage-admin-angular\browser "$deploy\AdminPanel"
+
+# User Panel
+cd D:\Project\Sage\sage-user\frontend
+
+npm run build
+
+Copy-Item -Recurse dist\sage-user-angular\browser "$deploy\UserPanel"
+
+# The 3 release scripts
+Copy-Item D:\Project\Sage\sage-admin\backend\database\Releases\2026-12-14_States_Cities.sql "$deploy\Database\Releases"
+
+Copy-Item D:\Project\Sage\sage-admin\backend\database\Releases\2026-12-14_Quote_Lead_Product.sql "$deploy\Database\Releases"
+
+Copy-Item D:\Project\Sage\sage-admin\backend\database\Releases\2026-12-14_LoginSource_Setting.sql "$deploy\Database\Releases"
+
+# Check: 5 folders (AdminAPI, AdminPanel, Database, UserAPI, UserPanel) and 3 scripts
+Get-ChildItem $deploy
+
+Get-ChildItem "$deploy\Database\Releases" | Select-Object Name
+
+# Your PC's secrets must not be in the publish (expect False, False):
+Test-Path "$deploy\AdminAPI\appsettings.Local.json"
+
+Test-Path "$deploy\UserAPI\appsettings.Local.json"
+
+# One zip (Remote Desktop: copy it, paste it on the server in D:\SageDeploy)
+Compress-Archive -Path "$deploy\*" -DestinationPath "D:\SageDeploy\sage-$release.zip" -Force
+
+
+=====================================================================================================================
+ PART B - ON THE SERVER (SR-52334-VM01), PowerShell "Run as administrator"
+=====================================================================================================================
+
+# ---- B1. Unpack ----
+$release = '2026-12-14b'
+
+$deploy  = "D:\SageDeploy\$release"
+
+Expand-Archive -Path "D:\SageDeploy\sage-$release.zip" -DestinationPath $deploy -Force
+
+Get-ChildItem $deploy -Recurse | Unblock-File
+
+
+# ---- B2. Back up the database and the running apps (the way back) ----
+sqlcmd -S '.\SQLEXPRESS' -E -C -Q "BACKUP DATABASE SageAdmin_Dev TO DISK = N'SageAdmin_Dev_$release.bak' WITH INIT, COPY_ONLY"
+#   Must end with "BACKUP DATABASE successfully processed". STOP here if it does not.
+
+$backup = "D:\SageDeploy\before-$release"
+
+robocopy D:\Sage\AdminAPI\backend    "$backup\AdminAPI"   /E /XD logs
+
+robocopy D:\Sage\UserAPI\backend     "$backup\UserAPI"    /E /XD logs
+
+robocopy D:\Sage\AdminPanel\frontend "$backup\AdminPanel" /E
+
+robocopy D:\Sage\UserPanel\frontend  "$backup\UserPanel"  /E
+#   robocopy exit codes 0-7 are OK.
+
+
+# ---- B3. Stop IIS (files are locked while the APIs run; nobody saves while the database changes) ----
+iisreset /stop
+
+
+# ---- B4. The 3 release scripts, in this order (each stops at the first error) ----
+sqlcmd -S '.\SQLEXPRESS' -E -d SageAdmin_Dev -C -b -I -i "$deploy\Database\Releases\2026-12-14_States_Cities.sql"
+#   Ends with States 36 / Cities ~300 and "Release 2026-12-14_States_Cities applied.".
+
+sqlcmd -S '.\SQLEXPRESS' -E -d SageAdmin_Dev -C -b -I -i "$deploy\Database\Releases\2026-12-14_Quote_Lead_Product.sql"
+#   Lists the leads with a quotation and their product, then "Release 2026-12-14_Quote_Lead_Product applied.".
+
+sqlcmd -S '.\SQLEXPRESS' -E -d SageAdmin_Dev -C -b -I -i "$deploy\Database\Releases\2026-12-14_LoginSource_Setting.sql"
+#   Shows Auth.LoginSource = Database (User Panel / User Panel sign-in), then "Release 2026-12-14_LoginSource_Setting applied.".
+#   All 3 are safe to run twice. An error: STOP, iisreset /start, and send me the error lines.
+
+
+# ---- B5. Copy the 4 apps (the server's own settings files are kept) ----
+robocopy "$deploy\AdminAPI"   D:\Sage\AdminAPI\backend    /E /XF web.config appsettings.Local.json companyapi-endpoints.json
+
+robocopy "$deploy\UserAPI"    D:\Sage\UserAPI\backend     /E /XF web.config appsettings.Local.json companyapi-endpoints.json
+
+robocopy "$deploy\AdminPanel" D:\Sage\AdminPanel\frontend /E /XF app-settings.json
+
+robocopy "$deploy\UserPanel"  D:\Sage\UserPanel\frontend  /E /XF app-settings.json
+#   robocopy exit codes 0-7 are OK; 8 or more = something was not copied (look at the lines marked ERROR).
+
+
+# ---- B5b. Let the Admin setting decide: take LoginSource out of the User API's settings file ----
+notepad D:\Sage\UserAPI\backend\appsettings.Local.json
+#   Delete the whole "AuthSettings" section with its two // comment lines and "LoginSource": "Database", and the comma
+#   in front of it (after the } that closes "Email"). Keep the commented /* CompanyApi */ section: it is needed only when
+#   you switch to the i2k2 company API (then fill in its username / password and remove /* and */).
+#   While the file still sets LoginSource, it wins and the Admin Panel setting does nothing.
+
+# ---- B5c. i2k2 company API files (needed for Check login and for the "i2k2 company API" choice) ----
+#   Copy your PC's D:\Project\Sage\sage-user\backend\src\companyapi-endpoints.json to the server as
+#   D:\SageDeploy\companyapi-endpoints.json (Remote Desktop copy / paste), then:
+Copy-Item D:\SageDeploy\companyapi-endpoints.json D:\Sage\AdminAPI\backend\companyapi-endpoints.json -Force
+
+Copy-Item D:\SageDeploy\companyapi-endpoints.json D:\Sage\UserAPI\backend\companyapi-endpoints.json -Force
+
+Get-FileHash D:\Sage\AdminAPI\backend\companyapi-endpoints.json, D:\Sage\UserAPI\backend\companyapi-endpoints.json | Select-Object Hash
+#   Both must start with ADFB712F.
+#   Both APIs also need "CompanyApi": { "Username": ..., "Password": ... } in their appsettings.Local.json (the same
+#   values as on your PC). In the User API's file it is the commented /* CompanyApi */ section: remove /* and */ and
+#   fill it in. Without them Check login fails and the "i2k2 company API" choice cannot sign anyone in.
+
+# ---- B6. Start IIS ----
+iisreset /start
+
+
+=====================================================================================================================
+ PART C - CHECK
+=====================================================================================================================
+ 1. The APIs run:
+      Invoke-RestMethod http://userapi.new.ocpwebserver.com/api/user/auth/options | ConvertTo-Json
+        -> "loginSource": "Database"
+      http://adminapi.new.ocpwebserver.com/api/admin/auth/me in a browser -> 401 JSON = running
+      500.30 = did not start: Event Viewer > Windows Logs > Application, then iisreset after fixing.
+ 2. Admin Panel > Settings > "States and cities": 36 states; pick a state to see its cities; add a test city, turn it off.
+ 3. User Panel > Companies > Add company:
+    - State is a drop-down, City lists that state's cities; Save works.
+    - IT contact has no * and can be left empty.
+    - The monitoring option reads "Enable this contact for the monitoring login panel".
+ 4. Edit an old company whose city is not in the list: its city is still shown and it saves.
+ 5. Lead Records: LD-0017 (and other "No lead" quotation leads) show their product; State / City are drop-downs on
+    New lead and the lead page.
+ 6. Admin Panel > Settings > card "Company API (i2k2)": the drop-down "Sign-in, company search and Add company use"
+    shows Sage database. Click Check login: it must say "Logged in as ...".
+    Only switch it to "i2k2 company API" once the User API's CompanyApi settings and companyapi-endpoints.json are in
+    place; within a minute the User Panel signs in through i2k2. People signed in at that moment sign out and in again.
+
+ Undo the apps:  iisreset /stop, then
+      robocopy "D:\SageDeploy\before-2026-12-14b\AdminAPI"   D:\Sage\AdminAPI\backend    /E
+      robocopy "D:\SageDeploy\before-2026-12-14b\UserAPI"    D:\Sage\UserAPI\backend     /E
+      robocopy "D:\SageDeploy\before-2026-12-14b\AdminPanel" D:\Sage\AdminPanel\frontend /E
+      robocopy "D:\SageDeploy\before-2026-12-14b\UserPanel"  D:\Sage\UserPanel\frontend  /E
+      iisreset /start
+ The new tables can stay (the old apps do not use them). Full database undo: restore SageAdmin_Dev_2026-12-14b.bak.

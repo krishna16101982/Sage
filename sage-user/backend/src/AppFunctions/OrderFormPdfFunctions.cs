@@ -40,10 +40,12 @@ namespace SageUserApi.AppFunctions
         private readonly string _logos;
         private readonly AuthSettings _authSettings;
         private readonly ICompanyApiUserLogins _companyApiLogins;
+        private readonly ILoginSourceFunctions _loginSource;
 
         public OrderFormPdfFunctions(ILoggerFunctions __loggerFunctions, IDatabaseFunctions __databaseFunctions, IOptions<OrderFormPdfSettings> __settings, IWebHostEnvironment __env,
-            IOptions<AuthSettings> __authSettings, ICompanyApiUserLogins __companyApiLogins)
+            IOptions<AuthSettings> __authSettings, ICompanyApiUserLogins __companyApiLogins, ILoginSourceFunctions __loginSource)
         {
+            _loginSource = __loginSource;
             _authSettings = __authSettings.Value;
             _companyApiLogins = __companyApiLogins;
             _loggerFunctions = __loggerFunctions;
@@ -83,7 +85,7 @@ namespace SageUserApi.AppFunctions
         /// </summary>
         private async Task<(string name, string email)?> I2k2PocAsync(SalesUserContext _user, CancellationToken _ct)
         {
-            if (!_authSettings.UsesCompanyApi || _user == null) return null;
+            if (_user == null || !await _loginSource.UsesCompanyApiAsync(_ct)) return null;
             CompanyApiLogin _login = _companyApiLogins.Get(_user.Id);
             if (_login != null)
             {

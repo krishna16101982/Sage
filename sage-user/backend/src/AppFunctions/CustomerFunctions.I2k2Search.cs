@@ -68,7 +68,7 @@ namespace SageUserApi.AppFunctions
 
             try
             {
-                if (!_authSettings.UsesCompanyApi)
+                if (!await _loginSource.UsesCompanyApiAsync(_ct))
                 {
                     _companies = null;
                     _functionReturn = NotI2k2(_methodName);
@@ -142,7 +142,7 @@ namespace SageUserApi.AppFunctions
             IFunctionReturn _noLogin = null;
             #endregion
 
-            if (!_authSettings.UsesCompanyApi)
+            if (!await _loginSource.UsesCompanyApiAsync(_ct))
             {
                 _company = null;
                 _functionReturn = NotI2k2(_methodName);
@@ -217,7 +217,7 @@ namespace SageUserApi.AppFunctions
 
             try
             {
-                if (!_authSettings.UsesCompanyApi)
+                if (!await _loginSource.UsesCompanyApiAsync(_ct))
                 {
                     _company = null;
                     _functionReturn = NotI2k2(_methodName);
@@ -361,7 +361,7 @@ namespace SageUserApi.AppFunctions
 
             try
             {
-                if (!_authSettings.UsesCompanyApi)
+                if (!await _loginSource.UsesCompanyApiAsync(_ct))
                 {
                     _customer = null;
                     _functionReturn = NotI2k2(_methodName);

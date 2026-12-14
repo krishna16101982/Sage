@@ -92,7 +92,7 @@
       <label class="field-label">Phone <span class="req">*</span> <input class="field" name="phone" type="tel" inputmode="numeric" maxlength="14" [(ngModel)]="phone" /></label>
       <label class="field-label">Designation <input class="field" name="contactDesignation" maxlength="100" placeholder="e.g. CEO" [(ngModel)]="contactDesignation" /></label>
     </div>
-    <label class="cf-monitoring"><input type="radio" name="monitoringContact" value="Primary" [(ngModel)]="monitoringContact" /> Enable this contact for the monitoring (Cacti / Zabbix) login panel</label>
+    <label class="cf-monitoring"><input type="radio" name="monitoringContact" value="Primary" [(ngModel)]="monitoringContact" /> Enable this contact for the monitoring login panel</label>
   </section>
 
   <section class="subcard stack-sm">
@@ -102,7 +102,7 @@
       <label class="field-label">Email <span class="req">*</span> <input class="field" name="itContactEmail" type="email" maxlength="256" [(ngModel)]="itContactEmail" /></label>
       <label class="field-label">Phone <span class="req">*</span> <input class="field" name="itContactPhone" type="tel" inputmode="numeric" maxlength="14" [(ngModel)]="itContactPhone" /></label>
     </div>
-    <label class="cf-monitoring"><input type="radio" name="monitoringContact" value="IT" [(ngModel)]="monitoringContact" /> Enable this contact for the monitoring (Cacti / Zabbix) login panel</label>
+    <label class="cf-monitoring"><input type="radio" name="monitoringContact" value="IT" [(ngModel)]="monitoringContact" /> Enable this contact for the monitoring login panel</label>
   </section>
 
   <section class="subcard stack-sm">
@@ -119,7 +119,7 @@
         <label class="field-label">Phone <input class="field" name="financeContactPhone" type="tel" inputmode="numeric" maxlength="14" [(ngModel)]="financeContactPhone" /></label>
       }
     </div>
-    <label class="cf-monitoring"><input type="radio" name="monitoringContact" value="Finance" [(ngModel)]="monitoringContact" /> Enable this contact for the monitoring (Cacti / Zabbix) login panel</label>
+    <label class="cf-monitoring"><input type="radio" name="monitoringContact" value="Finance" [(ngModel)]="monitoringContact" /> Enable this contact for the monitoring login panel</label>
     @if (monitoringContact) {
       <button type="button" class="link-button text-sm" style="align-self: flex-start" (click)="monitoringContact = null">No monitoring login for any contact</button>
     }

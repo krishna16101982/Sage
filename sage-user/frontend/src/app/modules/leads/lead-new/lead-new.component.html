@@ -74,8 +74,7 @@
             <label class="field-label">Street Address
               <input class="field" name="clientAddress" maxlength="500" [ngModel]="form().clientAddress" (ngModelChange)="set('clientAddress', $event)" />
             </label>
-            @if (places.on()) {
-              @let req = newI2k2Company();
+            @let req = newI2k2Company();
               <label class="field-label">State @if (req) { <span class="req">*</span> }
                 <select class="field" name="clientState" [ngModel]="form().clientState" (ngModelChange)="chooseState($event)">
                   <option value="">{{ places.wait('state', form().clientState) }}</option>
@@ -96,14 +95,6 @@
                   </select>
                 </label>
               }
-            } @else {
-              <label class="field-label">State
-                <input class="field" name="clientState" maxlength="100" [ngModel]="form().clientState" (ngModelChange)="set('clientState', $event)" />
-              </label>
-              <label class="field-label">City
-                <input class="field" name="clientCity" maxlength="100" [ngModel]="form().clientCity" (ngModelChange)="set('clientCity', $event)" />
-              </label>
-            }
             <label class="field-label">Country
               <input class="field" name="clientCountry" maxlength="100" [ngModel]="form().clientCountry" (ngModelChange)="set('clientCountry', $event)" />
             </label>

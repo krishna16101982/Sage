@@ -62,6 +62,12 @@ export interface I2k2CompanyInput {
 }
 
 /** One value of an i2k2 list (GET /api/user/company-api/lists and /cities). Ids are i2k2's, as text. */
+/** GET /api/user/places/...: one state or city of Sage's lists (Admin Panel > Settings > States and cities). */
+export interface PlaceOption {
+  id: number;
+  name: string;
+}
+
 export interface I2k2ListItem {
   id: string;
   name: string;

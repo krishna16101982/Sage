@@ -25,4 +25,11 @@ export const settingRoutes: Routes = [
     canActivate: [PermissionGuard],
     loadComponent: () => import('./lead-lists/lead-lists.component').then((m) => m.LeadLists),
   },
+  {
+    path: 'places',
+    title: 'States and cities - Sage Admin',
+    data: { access_perms: [Perm.SettingView], title: 'States and cities' },
+    canActivate: [PermissionGuard],
+    loadComponent: () => import('./places/places.component').then((m) => m.Places),
+  },
 ];

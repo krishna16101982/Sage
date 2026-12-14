@@ -1,5 +1,6 @@
 <form class="form company-form" (ngSubmit)="submit()">
   @if (error()) { <app-alert kind="error">{{ error() }}</app-alert> }
+  @if (fromSage() && places.error()) { <app-alert kind="error">{{ places.error() }}</app-alert> }
   @if (i2k2()) {
     @for (w of i2k2Lists()?.warnings ?? []; track w) { <app-alert kind="error">{{ w }}</app-alert> }
   }
@@ -74,8 +75,24 @@
           </select>
         </label>
       } @else {
-        <label class="field-label">State <span class="req">*</span> <input class="field" name="state" maxlength="100" [disabled]="ro" [(ngModel)]="state" /></label>
-        <label class="field-label">City <span class="req">*</span> <input class="field" name="city" maxlength="100" [disabled]="ro" [(ngModel)]="city" /></label>
+        @if (fromSage()) {
+          <label class="field-label">State <span class="req">*</span>
+            <select class="field" name="state" [disabled]="ro" [ngModel]="state" (ngModelChange)="chooseState($event)">
+              <option value="">{{ places.wait('state', state) }}</option>
+              @for (n of places.names(places.states(), state); track n) { <option [value]="n">{{ n }}</option> }
+            </select>
+          </label>
+          <label class="field-label">City <span class="req">*</span>
+            <select class="field" name="city" [disabled]="ro || !state" [(ngModel)]="city">
+              <option value="">{{ places.wait('city', state) }}</option>
+              @for (n of places.names(places.cities(), city); track n) { <option [value]="n">{{ n }}</option> }
+            </select>
+            @if (!ro && state && !places.loading()) { <span class="hint">City not in the list? An admin adds it in Admin Panel &gt; Settings &gt; States and cities.</span> }
+          </label>
+        } @else {
+          <label class="field-label">State <span class="req">*</span> <input class="field" name="state" maxlength="100" [disabled]="ro" [(ngModel)]="state" /></label>
+          <label class="field-label">City <span class="req">*</span> <input class="field" name="city" maxlength="100" [disabled]="ro" [(ngModel)]="city" /></label>
+        }
       }
       <label class="field-label cf-wide">Street address <textarea class="field" name="address" rows="2" maxlength="500" [disabled]="ro" [(ngModel)]="address"></textarea></label>
       <label class="field-label">Pin code <span class="req">*</span> <input class="field" name="pincode" [attr.maxlength]="isIndia() ? 6 : 10" inputmode="numeric" [disabled]="ro" [class.cf-invalid]="!!fieldError('pincode')" (input)="typed($event, 'pincode')" [(ngModel)]="pincode" />
@@ -153,7 +170,7 @@
     </div>
     <!-- No monitoring (Cacti / Zabbix) choice when the company is added through i2k2. -->
     @if (!i2k2()) {
-      <label class="cf-monitoring"><input type="radio" name="monitoringContact" value="Primary" [disabled]="ro" [(ngModel)]="monitoringContact" /> Enable this contact for the monitoring (Cacti / Zabbix) login panel</label>
+      <label class="cf-monitoring"><input type="radio" name="monitoringContact" value="Primary" [disabled]="ro" [(ngModel)]="monitoringContact" /> Enable this contact for the monitoring login panel</label>
     }
   </section>
 
@@ -162,13 +179,13 @@
     <section class="subcard stack-sm">
       <h3 class="section-title">IT contact</h3>
       <div class="cf-grid">
-        <label class="field-label">Name <span class="req">*</span> <input class="field" name="itContactName" maxlength="50" [disabled]="ro" [(ngModel)]="itContactName" /></label>
-        <label class="field-label">Email <span class="req">*</span> <input class="field" name="itContactEmail" type="email" maxlength="256" [disabled]="ro" [class.cf-invalid]="!!fieldError('itContactEmail')" (input)="typed($event, 'itContactEmail')" [(ngModel)]="itContactEmail" />
+        <label class="field-label">Name <input class="field" name="itContactName" maxlength="50" [disabled]="ro" [(ngModel)]="itContactName" /></label>
+        <label class="field-label">Email <input class="field" name="itContactEmail" type="email" maxlength="256" [disabled]="ro" [class.cf-invalid]="!!fieldError('itContactEmail')" (input)="typed($event, 'itContactEmail')" [(ngModel)]="itContactEmail" />
           @if (fieldError('itContactEmail'); as e) { <span class="cf-error">{{ e }}</span> }</label>
-        <label class="field-label">Phone <span class="req">*</span> <input class="field" name="itContactPhone" type="tel" inputmode="numeric" maxlength="13" [disabled]="ro" [class.cf-invalid]="!!fieldError('itContactPhone')" (input)="typed($event, 'itContactPhone')" [(ngModel)]="itContactPhone" />
+        <label class="field-label">Phone <input class="field" name="itContactPhone" type="tel" inputmode="numeric" maxlength="13" [disabled]="ro" [class.cf-invalid]="!!fieldError('itContactPhone')" (input)="typed($event, 'itContactPhone')" [(ngModel)]="itContactPhone" />
           @if (fieldError('itContactPhone'); as e) { <span class="cf-error">{{ e }}</span> }</label>
       </div>
-      <label class="cf-monitoring"><input type="radio" name="monitoringContact" value="IT" [disabled]="ro" [(ngModel)]="monitoringContact" /> Enable this contact for the monitoring (Cacti / Zabbix) login panel</label>
+      <label class="cf-monitoring"><input type="radio" name="monitoringContact" value="IT" [disabled]="ro" [(ngModel)]="monitoringContact" /> Enable this contact for the monitoring login panel</label>
     </section>
 
     <section class="subcard stack-sm">
@@ -187,7 +204,7 @@
             @if (fieldError('financeContactPhone'); as e) { <span class="cf-error">{{ e }}</span> }</label>
         }
       </div>
-      <label class="cf-monitoring"><input type="radio" name="monitoringContact" value="Finance" [disabled]="ro" [(ngModel)]="monitoringContact" /> Enable this contact for the monitoring (Cacti / Zabbix) login panel</label>
+      <label class="cf-monitoring"><input type="radio" name="monitoringContact" value="Finance" [disabled]="ro" [(ngModel)]="monitoringContact" /> Enable this contact for the monitoring login panel</label>
       @if (monitoringContact && !ro) {
         <button type="button" class="link-button text-sm" style="align-self: flex-start" (click)="monitoringContact = null">No monitoring login for any contact</button>
       }

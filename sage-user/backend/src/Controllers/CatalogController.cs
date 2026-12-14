@@ -39,16 +39,9 @@ namespace SageUserApi.Controllers
                 {
                     return _denied;
                 }
-                SageUserApi.Models.SalesRules _rules = await _catalogFunctions.GetSalesRulesAsync(_ct);
-                if (new SageCommonLib.Models.FunctionReturn { MethodName = "C:Catalog:GetRules" }.Status == false)
-                {
-                    return ApplicationCommonFunctions.ErrorResult(_apiResponse, new SageCommonLib.Models.FunctionReturn { MethodName = "C:Catalog:GetRules" });
-                }
-                else
-                {
-                    //good return
-                    return SuccessResult(_rules, new SageCommonLib.Models.FunctionReturn { MethodName = "C:Catalog:GetRules" });
-                }
+                SalesRules _rules = await _catalogFunctions.GetSalesRulesAsync(_ct);
+                //good return
+                return SuccessResult(_rules, new SageCommonLib.Models.FunctionReturn { MethodName = _methodName });
             }
             catch (Exception ex)
             {

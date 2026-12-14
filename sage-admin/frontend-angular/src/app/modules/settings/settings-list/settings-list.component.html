@@ -7,6 +7,7 @@
     <div class="spacer"></div>
     <a class="btn btn-secondary" routerLink="/settings/masters">Lists</a>
     <a class="btn btn-secondary" routerLink="/settings/lead-lists">Lead lists</a>
+    <a class="btn btn-secondary" routerLink="/settings/places">States and cities</a>
     @if (canSeeAudit) { <a class="btn btn-secondary" routerLink="/audit-logs/list" [queryParams]="{}">Audit log</a> }
   </div>
   <p class="hint">
@@ -21,8 +22,37 @@
   <section class="card">
     <header class="card-header"><h2 class="section-title">Company API (i2k2)</h2></header>
     <div class="card-body stack-sm">
-      <p class="hint">Sage searches companies in, and adds companies to, the i2k2 company API. Its address, login and the token of
-        each API are in the server's settings (companyapi-endpoints.json), never in the browser.</p>
+      @if (loginSource(); as s) {
+        <div class="row-tight" style="align-items: flex-end; flex-wrap: wrap">
+          <label class="field-label">Sign-in, company search and Add company use
+            <select class="field field-inline w-56" [id]="'setting-' + s.key" [disabled]="!canEdit" [ngModel]="draft(s.key)" (ngModelChange)="setDraft(s.key, $event)">
+              <option value="Database">Sage database</option>
+              <option value="CompanyApi">i2k2 company API</option>
+            </select>
+          </label>
+          @if (canEdit) {
+            <button type="button" class="btn btn-primary" [disabled]="!isChanged(s) || saving() === s.key" (click)="saveLoginSource(s)">
+              {{ saving() === s.key ? 'Saving...' : 'Save' }}
+            </button>
+          }
+        </div>
+        <p class="hint">
+          @if (draft(s.key) === 'CompanyApi') {
+            i2k2 company API: sales users sign in with their i2k2 email and password; company search, Add company and the
+            State / City / Industry lists come from i2k2, and a new company is created in i2k2 and then in Sage.
+          } @else {
+            Sage database: sales users sign in with their Sage password; companies are searched and added in Sage only, and
+            State / City come from Settings › States and cities. Nothing is sent to i2k2.
+          }
+          A change applies within a minute.
+          @if (s.updatedAtUtc) { Last changed {{ dateTime(s.updatedAtUtc) }}{{ s.updatedByName ? ' by ' + s.updatedByName : '' }}. }
+        </p>
+        @if (rowError()?.key === s.key) { <app-alert kind="error">{{ rowError()!.message }}</app-alert> }
+      } @else if (settings()) {
+        <app-alert kind="error">The data source setting is not in this database yet: run the database update (Deploy-Database.ps1, or the release script 2026-12-14_LoginSource_Setting.sql on the server).</app-alert>
+      }
+      <p class="hint">With the i2k2 company API, Sage searches and adds companies there. Its address, login and the token of
+        each API are in the server's settings (companyapi-endpoints.json), never in the browser. Check login tests them.</p>
       <div><button type="button" class="btn btn-secondary" [disabled]="companyApiBusy()" (click)="checkCompanyApi()">{{ companyApiBusy() ? 'Checking...' : 'Check login' }}</button></div>
       @if (companyApi(); as c) {
         @if (c.connected) {
@@ -69,7 +99,12 @@
                               [ngModel]="draft(s.key)" (ngModelChange)="setDraft(s.key, $event)"></textarea>
                   }
                   @default {
-                    @if (isLong(s)) {
+                    @if (choices(s); as options) {
+                      <select class="field field-inline w-56" [id]="'setting-' + s.key" [disabled]="!canEdit"
+                              [ngModel]="draft(s.key)" (ngModelChange)="setDraft(s.key, $event)">
+                        @for (o of options; track o) { <option [value]="o">{{ choiceLabel(o) }}</option> }
+                      </select>
+                    } @else if (isLong(s)) {
                       <textarea class="field" rows="4" style="flex: 1; min-width: 0" [id]="'setting-' + s.key" [disabled]="!canEdit" [attr.maxlength]="s.maxLength"
                                 [ngModel]="draft(s.key)" (ngModelChange)="setDraft(s.key, $event)"></textarea>
                     } @else {

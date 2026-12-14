@@ -19,7 +19,9 @@ namespace SageAdminApi.Globals
             Sale,
             MasterValue,
             LeadListValue,
-            ProductModule
+            ProductModule,
+            State,
+            City
         }
 
         public enum AuditAction

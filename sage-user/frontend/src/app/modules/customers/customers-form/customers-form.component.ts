@@ -7,6 +7,7 @@ import { errorText } from '../../../services/rest/global-rest-service';
 import type { CompanyListOption, CompanyOptions, CompanyPersonOption, MonitoringContact } from '../../../shared/interfaces/company-details.interface';
 import type { Customer, CustomerInput, I2k2ListItem, I2k2Lists } from '../../../shared/interfaces/customer.interface';
 import { AuthService } from '../../../services/auth/auth.service';
+import { LeadPlaces } from '../../leads/lead-places';
 
 /** Same rules as the API (ValidationFunctions / CompanyDetails). */
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -96,6 +97,9 @@ export class CustomersForm implements OnInit {
   // i2k2's lists, and the company is created in i2k2 first (the server does that), then in Sage with i2k2's company id.
   private readonly auth = inject(AuthService);
   readonly i2k2 = computed(() => this.auth.usesI2k2() && !this.customer());
+  /** Signed in from Sage's own database: State and City from Sage's lists (Admin Panel > Settings > States and cities). */
+  readonly places = new LeadPlaces();
+  readonly fromSage = computed(() => !this.auth.usesI2k2());
   readonly i2k2Lists = signal<I2k2Lists | null>(null);
   readonly i2k2Cities = signal<I2k2ListItem[]>([]);
   readonly i2k2Loading = signal(false);
@@ -148,14 +152,23 @@ export class CustomersForm implements OnInit {
     return list?.find((i) => i.id === id)?.name;
   }
 
+  /** A state was chosen from Sage's list: its cities, and the city is chosen again. */
+  chooseState(name: string): void {
+    this.state = name;
+    this.city = '';
+    void this.places.stateChosen(name);
+  }
+
   async ngOnInit(): Promise<void> {
     await this.auth.ensureOptions(); // i2k2 or not, as the server says now
     if (this.i2k2()) void this.loadI2k2Lists();
     const c = this.customer();
+    if (!c && this.fromSage()) void this.places.load('');
     if (c) {
       this.name = c.name;
       this.state = c.state ?? '';
       this.city = c.city ?? '';
+      if (this.fromSage()) void this.places.load(this.state);
       this.address = c.address ?? '';
       this.pincode = c.pincode ?? '';
       this.country = c.country || 'India';
@@ -269,12 +282,7 @@ export class CustomersForm implements OnInit {
     need(this.contactPerson, 'primary contact name');
     need(this.email, 'primary contact email');
     need(this.phone, 'primary contact phone');
-    if (!this.i2k2()) {
-      // Not on the form when the company is added through i2k2.
-      need(this.itContactName, 'IT contact name');
-      need(this.itContactEmail, 'IT contact email');
-      need(this.itContactPhone, 'IT contact phone');
-    }
+    // The IT and finance contacts are optional (their email and phone are still checked when filled in).
     return m;
   }
 

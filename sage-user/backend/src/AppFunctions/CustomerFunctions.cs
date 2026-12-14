@@ -40,10 +40,12 @@ namespace SageUserApi.AppFunctions
         private readonly AuthSettings _authSettings;
         private readonly ICompanyApiClient _companyApi;
         private readonly ICompanyApiLookups _lookups;
+        private readonly ILoginSourceFunctions _loginSource;
 
         public CustomerFunctions(ILoggerFunctions __loggerFunctions, IDatabaseFunctions __databaseFunctions, IOptions<AuthSettings> __authSettings,
-            ICompanyApiClient __companyApi, ICompanyApiLookups __lookups)
+            ICompanyApiClient __companyApi, ICompanyApiLookups __lookups, ILoginSourceFunctions __loginSource)
         {
+            _loginSource = __loginSource;
             _loggerFunctions = __loggerFunctions;
             _databaseFunctions = __databaseFunctions;
             _authSettings = __authSettings.Value;
@@ -106,6 +108,48 @@ namespace SageUserApi.AppFunctions
             _details = CompanyDetails.Prepare(p, Clean(p.Country), _errors);
             return _errors;
         }
+
+        /// <summary>
+        /// Sign-in from Sage's own database: the state and city must be active values of Admin Panel > Settings > States and
+        /// cities (DDL 059). Adds a message to _errors for a missing or unknown one; returns the names as the lists spell them.
+        /// </summary>
+        private async Task<(string stateName, string cityName)> CheckPlaceAsync(string _state, string _city, List<string> _errors, string _methodName, CancellationToken _ct)
+        {
+            #region Local Variables
+            string _stateText = Clean(_state);
+            string _cityText = Clean(_city);
+            string _stateName = null;
+            string _cityName = null;
+            IFunctionReturn _functionReturn = null;
+            DataTable _dataTable = null;
+            DataRow _row = null;
+            #endregion
+
+            if (_stateText == null)
+            {
+                _errors.Add(Msg.ChooseState);
+            }
+            else
+            {
+                (_functionReturn, _dataTable) = await _databaseFunctions.ExecuteProcedureDataTableAsync(SP.PlaceCheck, new[]
+                {
+                    P("@State", _stateText), P("@City", _cityText ?? string.Empty)
+                }, _methodName, _ct);
+                EnsureRead(_functionReturn);
+                _row = _dataTable.FirstRow();
+                _stateName = _row?.GetText("StateName");
+                _cityName = _row?.GetText("CityName");
+                if (_stateName == null) _errors.Add(Msg.ChooseState);
+                else if (_cityName == null) _errors.Add(string.Format(Msg.ChooseCity, _stateName));
+            }
+
+            return (_stateName, _cityName);
+        }
+
+        /// <summary>The state or city differs from the saved one (names compared without case).</summary>
+        private static bool PlaceChanged(HttpCustomerPostParams _params, CustomerDto _before)
+            => !string.Equals(Clean(_params.State) ?? string.Empty, _before.State ?? string.Empty, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(Clean(_params.City) ?? string.Empty, _before.City ?? string.Empty, StringComparison.OrdinalIgnoreCase);
 
         #endregion
 
@@ -219,6 +263,8 @@ namespace SageUserApi.AppFunctions
             CustomerDto _customer = null;
             IFunctionReturn _functionReturn = new FunctionReturn();
             CustomerDto _before = null;
+            string _stateName = null;
+            string _cityName = null;
             string _email = null;
             string _phone = null;
             string _gstin = null;
@@ -249,6 +295,16 @@ namespace SageUserApi.AppFunctions
                     _phone = _params.Phone.NullIfWhiteSpace();
                     _gstin = _params.Gstin.NullIfWhiteSpace()?.ToUpperInvariant();
                     _errors = Validate(_params, _before.Name, _email, _phone, _gstin, out List<SqlParameter> _details);
+                    // Sign-in from Sage's own database: a changed state / city must be in the lists (a saved one is kept as it is).
+                    if (!await _loginSource.UsesCompanyApiAsync(_ct) && PlaceChanged(_params, _before))
+                    {
+                        (_stateName, _cityName) = await CheckPlaceAsync(_params.State, _params.City, _errors, _methodName, _ct);
+                    }
+                    else
+                    {
+                        _stateName = Clean(_params.State);
+                        _cityName = Clean(_params.City);
+                    }
                     if (_errors.Count > 0)
                     {
                         _customer = null;
@@ -262,7 +318,7 @@ namespace SageUserApi.AppFunctions
                             {
                                 P("@PublicId", _id), P("@ContactPerson", Clean(_params.ContactPerson)), P("@ContactDesignation", Clean(_params.ContactDesignation)),
                                 P("@Email", _email), P("@Phone", _phone), P("@GSTIN", _gstin),
-                                P("@Address", Clean(_params.Address)), P("@City", Clean(_params.City)), P("@State", Clean(_params.State)),
+                                P("@Address", Clean(_params.Address)), P("@City", _cityName), P("@State", _stateName),
                                 P("@Country", Clean(_params.Country) ?? "India"), P("@SalesUserId", _user.Id)
                             };
                             _parameters.AddRange(_details);
@@ -306,6 +362,8 @@ namespace SageUserApi.AppFunctions
             string _methodName = "F:Customer:CreateCustomer";
             CustomerDto _customer = null;
             IFunctionReturn _functionReturn = new FunctionReturn();
+            string _stateName = null;
+            string _cityName = null;
             string _name = null;
             string _email = null;
             string _phone = null;
@@ -321,7 +379,7 @@ namespace SageUserApi.AppFunctions
             {
                 _params ??= new HttpCustomerPostParams();
                 // Signed in through i2k2: the company is created in i2k2 first, then here with i2k2's company id.
-                if (_authSettings.UsesCompanyApi)
+                if (await _loginSource.UsesCompanyApiAsync(_ct))
                 {
                     (_customer, _functionReturn) = await CreateThroughI2k2Async(_params, _user, _ipAddress, _methodName, _ct);
                 }
@@ -333,6 +391,8 @@ namespace SageUserApi.AppFunctions
                     _gstin = _params.Gstin.NullIfWhiteSpace()?.ToUpperInvariant();
 
                     _errors = Validate(_params, _name, _email, _phone, _gstin, out List<SqlParameter> _details);
+                    // State and city from the lists (Admin Panel > Settings > States and cities).
+                    (_stateName, _cityName) = await CheckPlaceAsync(_params.State, _params.City, _errors, _methodName, _ct);
                     if (_errors.Count > 0)
                     {
                         _customer = null;
@@ -347,7 +407,7 @@ namespace SageUserApi.AppFunctions
                             {
                                 P("@Name", _name), P("@ContactPerson", Clean(_params.ContactPerson)), P("@ContactDesignation", Clean(_params.ContactDesignation)),
                                 P("@Email", _email), P("@Phone", _phone), P("@GSTIN", _gstin),
-                                P("@Address", Clean(_params.Address)), P("@City", Clean(_params.City)), P("@State", Clean(_params.State)),
+                                P("@Address", Clean(_params.Address)), P("@City", _cityName), P("@State", _stateName),
                                 P("@Country", Clean(_params.Country) ?? "India"), P("@SalesUserId", _user.Id)
                             };
                             _parameters.AddRange(_details);
